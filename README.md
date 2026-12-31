@@ -1,11 +1,12 @@
-# SquizzHood
+# SquizzHood: Housing Companion
 
-**Neighbourhood endeavours, for every neighbourhood you know.**
+**Your housing companion: neighbourhood endeavours, visits and decor, in one window.**
 
 SquizzHood finds the neighbourhoods your Battle.net friends, guild members and
 you live in, plus the house finder's public neighbourhoods, and reads the
-endeavour each one is running. It shows them all in one window, and you can
-visit any of them in one click.
+endeavour each one is running. It shows them all in one window, lets you
+visit any of them in one click, and tracks down where every decor item comes
+from.
 
 ## Features
 

@@ -1,6 +1,6 @@
 ## Interface: 120107
 ## Title: SquizzHood
-## Notes: Neighbourhood endeavours for your friends, guild and public neighbourhoods: progress, rewards, decor sources and one-click visits. /sqhood
+## Notes: Housing companion: neighbourhood endeavours for your friends, guild and public neighbourhoods, one-click visits, and where every decor item comes from. /sqhood
 ## Author: Squizz
 ## X-License: MIT
 ## Version: 1.0
