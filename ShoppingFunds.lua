@@ -179,7 +179,12 @@ function Funds.Snapshot()
     local _, class = UnitClass("player")
     local me = db.chars[guid] or {}
     db.chars[guid] = me
-    me.name, me.realm, me.class = name, realm or GetNormalizedRealmName(), class
+    -- UnitFullName can answer an empty realm early in a login; that showed as
+    -- "Name-" (user report 2027-01-01).
+    if not realm or realm == "" then realm = GetNormalizedRealmName() end
+    if (not realm or realm == "") and GetRealmName then realm = (GetRealmName() or ""):gsub("[%s%-]", "") end
+    me.name, me.class = name, class
+    if realm and realm ~= "" then me.realm = realm end
     me.money = GetMoney()
     me.cur, me.items = me.cur or {}, me.items or {}
     local w = Watched()
@@ -199,7 +204,7 @@ local function MyRealm() return GetNormalizedRealmName() end
 local function Who(c)
     local realm = c.realm
     local n = c.name or "?"
-    if realm and realm ~= MyRealm() then n = n .. "-" .. realm end
+    if realm and realm ~= "" and realm ~= MyRealm() then n = n .. "-" .. realm end
     return n
 end
 Funds.Who = Who
