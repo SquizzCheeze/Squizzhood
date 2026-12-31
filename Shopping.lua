@@ -784,7 +784,10 @@ local function DrawCosts(groups, y)
             local names = {}
             for i, a in ipairs(alts) do
                 if i > 4 then names[#names + 1] = "+" .. (#alts - 4); break end
-                names[#names + 1] = ClassName(a.who, a.class)
+                -- Name only: "Name-Realm" broke at the hyphen and the realm
+                -- went under the button (user report 2027-01-01). Hovering a
+                -- currency line shows the realms.
+                names[#names + 1] = ClassName((a.who:match("^[^-]+")) or a.who, a.class)
             end
             note = "Enough for all of it on: " .. table.concat(names, ", ")
         else
@@ -801,7 +804,16 @@ local function DrawCosts(groups, y)
     f.costNote:SetWidth(TRACK_W - 24)
     f.costNote:SetText(note or "")
     f.costNote:Show()
-    y = y + 8 + f.costNote:GetStringHeight()
+    -- A freshly set string can report its unwrapped height until the next
+    -- frame; draw again once if the measured height moves.
+    local h = f.costNote:GetStringHeight()
+    if f.noteH ~= h then
+        f.noteH = h
+        C_Timer.After(0, function()
+            if f.costNote:GetStringHeight() ~= f.noteH then Refresh() end
+        end)
+    end
+    y = y + 8 + h
     return y + 6
 end
 
