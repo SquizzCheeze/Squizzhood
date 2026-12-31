@@ -814,7 +814,7 @@ local function DrawCosts(groups, y)
         if Hood.Reps then
             for _, g in ipairs(groups) do
                 for _, it in ipairs(g.items) do
-                    local req = Hood.Reps.ForItem(it.itemID)
+                    local req = Hood.Reps.ForItem(it.itemID, it.decorID)
                     if req and req.need then reps[#reps + 1] = Hood.Reps.Status(req) end
                 end
             end
@@ -916,13 +916,14 @@ local function DrawTracker()
             ir.icon:SetTexture(icon or 134400)
             ir.qty:SetText(it.left .. "x")
             ir.name:SetText(it.name)
-            local req = Hood.Reps and Hood.Reps.ForItem(it.itemID)
+            local req = Hood.Reps and Hood.Reps.ForItem(it.itemID, it.decorID)
             local s = req and Hood.Reps.Status(req)
             ir.rep = s
             local h = ROW_H
-            if s and s.meMet ~= true then
+            if s then
                 local line = "Needs " .. Hood.Reps.NeedText(req)
-                if s.warband or s.meMet == nil then line = "|cffffd100" .. line .. "|r"
+                if s.meMet then line = "|cff70e0b0" .. line .. "  you have it|r"
+                elseif s.warband or s.meMet == nil then line = "|cffffd100" .. line .. "|r"
                 elseif s.anyAlt then line = "|cffffd100" .. line .. "|r  |cff70e0b0an alt has it|r"
                 else line = "|cffff8c7a" .. line .. "|r" end
                 ir.req:SetText(line)

@@ -84,34 +84,56 @@ local function IsRed(c)
     return c and c.r and c.r > 0.9 and (c.g or 1) < 0.3 and (c.b or 1) < 0.3
 end
 
---- The reputation requirement in a tooltip's lines, and whether it shows red.
+--- A requirement named in one line of text ("Requires The Nightfallen -
+--- Exalted", "The Nightfallen - Exalted", "Silvermoon Court - Renown 9").
+local function ParseReq(text)
+    if type(text) ~= "string" or text == "" then return nil end
+    local best, bestID
+    for name, id in pairs(FactionNames()) do   -- the longest faction name the line contains
+        if #name > 3 and text:find(name, 1, true) and (not best or #name > #best) then best, bestID = name, id end
+    end
+    if not bestID then return nil end
+    local s, e = text:find(best, 1, true)
+    local rest = text:sub(1, s - 1) .. text:sub(e + 1)
+    local req = { factionID = bestID, name = best, text = text }
+    local num = tonumber(rest:match("(%d+)"))
+    if IsRenown(bestID) and num then req.scale, req.need = "renown", num
+    elseif IsFriendship(bestID) then
+        if num then req.scale, req.need = "rank", num else req.scale = "text" end
+    else
+        for _, lab in ipairs(StandingLabels()) do
+            if rest:find(lab[1], 1, true) then req.scale, req.need = "standing", lab[2]; break end
+        end
+        req.scale = req.scale or "text"
+    end
+    return req
+end
+
+--- The reputation requirement in a tooltip's lines.
 local function FromLines(lines)
     if not lines then return nil end
-    local names = FactionNames()
     for _, l in ipairs(lines) do
         local text = l.leftText
         if type(text) == "string" and text ~= "" and (not REQ_TYPE or l.type == REQ_TYPE or IsRed(l.leftColor)) then
-            -- The longest faction name the line contains.
-            local best, bestID
-            for name, id in pairs(names) do
-                if #name > 3 and text:find(name, 1, true) and (not best or #name > #best) then best, bestID = name, id end
-            end
-            if bestID then
-                local s, e = text:find(best, 1, true)
-                local rest = text:sub(1, s - 1) .. text:sub(e + 1)
-                local req = { factionID = bestID, name = best, text = text }
-                local num = tonumber(rest:match("(%d+)"))
-                if IsRenown(bestID) and num then req.scale, req.need = "renown", num
-                elseif IsFriendship(bestID) then
-                    if num then req.scale, req.need = "rank", num else req.scale = "text" end
-                else
-                    for _, lab in ipairs(StandingLabels()) do
-                        if rest:find(lab[1], 1, true) then req.scale, req.need = "standing", lab[2]; break end
-                    end
-                    req.scale = req.scale or "text"
-                end
-                return req, IsRed(l.leftColor)
-            end
+            local req = ParseReq(text)
+            if req then return req end
+        end
+    end
+    return nil
+end
+
+-- The catalog's own "Faction: The Nightfallen - Exalted" source line.
+local FACTION_LABELS = { faction = true }
+if type(_G.FACTION) == "string" then FACTION_LABELS[_G.FACTION:gsub(":%s*$", ""):lower()] = true end
+
+local function FromCatalog(decorID)
+    local _, cat = Hood.Decor.CatalogState()
+    local c = decorID and cat and cat[decorID]
+    for _, l in ipairs(c and c.lines or {}) do
+        if l.label and FACTION_LABELS[l.label:lower()] then
+            local plain = (l.value or ""):gsub("|T.-|t", ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+            local req = ParseReq(plain)
+            if req then return req end
         end
     end
     return nil
@@ -189,9 +211,20 @@ local checkedItem = {}   -- this session: item tooltips already read
 
 --- The requirement to buy itemID, or nil. Learned at the shop, else from the
 --- item's own tooltip (read once a session).
-function Reps.ForItem(itemID)
+function Reps.ForItem(itemID, decorID)
     local db = D()
     if not (db and itemID) then return nil end
+    -- The catalog's Faction line first: the item's own tooltip often has no
+    -- requirement, the gate being the vendor's (user report 2027-01-01).
+    local cat = FromCatalog(decorID)
+    if cat then
+        local old = db.itemReqs[itemID]
+        if not old or old.factionID ~= cat.factionID or old.need ~= cat.need then
+            db.itemReqs[itemID] = cat
+            C_Timer.After(0, Reps.Snapshot)
+        end
+        return cat
+    end
     local known = db.itemReqs[itemID]
     if known ~= nil then return known or nil end
     if not checkedItem[itemID] and C_TooltipInfo and C_TooltipInfo.GetItemByID then

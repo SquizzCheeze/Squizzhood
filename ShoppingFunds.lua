@@ -78,11 +78,14 @@ local function ParseCostText(s)
     local out, copper = {}, 0
     for num, icon in s:gmatch("([%d][%d,%.]*)%s*|T([^:|]+)") do
         local n = tonumber((num:gsub("[,%.]", "")))
+        -- The catalog gives coin icons as file IDs (user report 2027-01-01:
+        -- "2000 [Ancient Mana] 1000 [gold]" read as not known); paths too.
         local low = icon:lower()
+        local fid = tonumber(icon)
         if n then
-            if low:find("goldicon") then copper = copper + n * 10000
-            elseif low:find("silvericon") then copper = copper + n * 100
-            elseif low:find("coppericon") then copper = copper + n
+            if fid == 237618 or low:find("goldicon") then copper = copper + n * 10000
+            elseif fid == 237620 or low:find("silvericon") then copper = copper + n * 100
+            elseif fid == 237617 or low:find("coppericon") then copper = copper + n
             else
                 local id = IconMap()[tonumber(icon) or icon]
                 if not id then return nil end   -- a cost we cannot name: say "not known"
