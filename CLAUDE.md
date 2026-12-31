@@ -24,6 +24,12 @@ checking an API.
   pack). Fonts are `CreateFontFamily`s with the game's fonts behind them for
   CJK and Cyrillic.
 - `NeighbourhoodsWindow.lua`: the two-pane window at 1000x664, scaled.
+- `MinimapButton.lua`: the LibDBIcon minimap button (Libs/ holds LibStub,
+  CallbackHandler, LibDataBroker, LibDBIcon).
+- `Welcome.lua`: first-run greeting and update notes (`RELEASE_NOTES`, keyed
+  by the TOC version; `SquizzHoodDB.lastSeenVersion`). Shares
+  `_G.SquizzNotesQueue` with the other Squizz addons: keep that block identical
+  to Squizzumables' Core/Welcome.lua.
 - `NeighbourhoodsExtras.lua`: favourites and alerts, chat links, the friend
   tooltip panel, background scans, the datatext.
 
@@ -61,6 +67,7 @@ Never write Lua containing backslashes through sed/perl; use Edit/Write.
 ## Releasing
 
 Same toolchain as Squizzumables (BigWigsMods packager, `.github/workflows/release.yml`):
-add `## X-Curse-Project-ID` to the TOC, date the top CHANGELOG.txt section,
+add a `RELEASE_NOTES` entry in Welcome.lua (a few player-facing lines), date
+the top CHANGELOG.txt section,
 bump `## Version`, then an ANNOTATED tag (`git tag -a v1.0 -m "V1.0"`). Never
 tag without asking the user.

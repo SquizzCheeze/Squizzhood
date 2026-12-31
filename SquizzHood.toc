@@ -32,3 +32,4 @@ EndeavourTheme.lua
 NeighbourhoodsWindow.lua
 NeighbourhoodsExtras.lua
 MinimapButton.lua
+Welcome.lua

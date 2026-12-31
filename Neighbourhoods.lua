@@ -850,6 +850,7 @@ local function Help()
     Say("/sqhood houses - houses that can be visited this session")
     Say("/sqhood auto - background scans every 30 minutes on/off")
     Say("/sqhood minimap - show or hide the minimap button")
+    Say("/sqhood notes - what changed in this version (/sqhood welcome: the first-run note)")
     Say("/sqhood catalog - state of the housing catalog read (and read it again)")
     Say("/sqhood verbose - toggle a line per answer")
     Say("/sqhood stop | wipe")
@@ -952,6 +953,10 @@ SlashCmdList.SQUIZZHOOD = function(msg)
         for _, c in pairs(cat or {}) do n = n + 1; if c.vendor then withVendor = withVendor + 1 end end
         Say("housing catalog: %s, %d decor, %d naming a vendor.", state, n, withVendor)
         if state ~= "loading" then D2.LoadCatalog(); Say("reading it again...") end
+    elseif cmd == "notes" or cmd == "changelog" then
+        if Hood.ShowReleaseNotes then Hood.ShowReleaseNotes() end
+    elseif cmd == "welcome" then
+        if Hood.ShowWelcome then Hood.ShowWelcome() end
     elseif cmd == "minimap" then
         if Hood.SetMinimapButtonShown then
             local on = not Hood.MinimapButtonShown()
@@ -965,7 +970,12 @@ SlashCmdList.SQUIZZHOOD = function(msg)
         Hood.Stop()
     elseif cmd == "wipe" then
         Hood.Stop()
-        if type(SquizzHoodDB) == "table" then wipe(SquizzHoodDB); SquizzHoodDB.importedFromSquizzumables = true end
+        if type(SquizzHoodDB) == "table" then
+            local seen = SquizzHoodDB.lastSeenVersion   -- Welcome.lua: wiping data is not a new install
+            wipe(SquizzHoodDB)
+            SquizzHoodDB.importedFromSquizzumables = true
+            SquizzHoodDB.lastSeenVersion = seen
+        end
         wipe(sessionHouses)
         Say("all neighbourhood data forgotten.")
         Changed()
