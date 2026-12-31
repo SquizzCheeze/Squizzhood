@@ -15,6 +15,13 @@ V1.1
 - At the vendor: a panel beside the shop lists what they sell from your
   list and the total cost. Buy all buys it in one click, after one
   confirmation, and only what you can afford.
+- What it costs: the list shows the total of each currency and gold needed,
+  and whether you have it. Hover a currency for the details: your
+  warband's total for warband currencies (allowing for the transfer cost),
+  your warband bank's gold, and which of your other characters have enough.
+  It also says who could pay for the whole list on their own. Other
+  characters' gold and own currencies are noted each time they log in.
+- The list is the same on every character, and shows as soon as you log in.
 - /sqhood shop shows or hides the list.
 
 

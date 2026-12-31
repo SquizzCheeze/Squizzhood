@@ -269,6 +269,7 @@ local function LearnPosition()
         end
     end
     if not decor then return end
+    if Hood.Funds then Hood.Funds.LearnShop(id, IsDecorItem) end
     local map = C_Map.GetBestMapForUnit("player")
     if not map then return end
     local ok, pos = pcall(C_Map.GetPlayerMapPosition, map, "player")
@@ -606,6 +607,204 @@ local function ItemRow(i)
     return r
 end
 
+-- ----------------------------------------------------------------------------
+-- What it all costs (ShoppingFunds.lua): one row per currency, coloured by
+-- who can pay, with the details on hover.
+-- ----------------------------------------------------------------------------
+
+local GOOD, CLOSE, SHORT = { 0.44, 0.88, 0.69 }, COL.accent, { 1, 0.55, 0.48 }
+
+local function Totals(groups)
+    local Funds = Hood.Funds
+    if not Funds then return {}, 0 end
+    local need, order, unknown = {}, {}, 0
+    for _, g in ipairs(groups) do
+        for _, it in ipairs(g.items) do
+            local costs = Funds.UnitCosts(it.decorID, g.vendor, it.itemID)
+            if not costs or #costs == 0 then
+                unknown = unknown + 1
+            else
+                for _, c in ipairs(costs) do
+                    local key = c[1] .. ":" .. c[2]
+                    if not need[key] then
+                        need[key] = { kind = c[1], id = c[2], amount = 0 }
+                        order[#order + 1] = key
+                        Funds.Watch(c[1], c[2])
+                    end
+                    need[key].amount = need[key].amount + c[3] * it.left
+                end
+            end
+        end
+    end
+    local lines = {}
+    for _, key in ipairs(order) do
+        local n = need[key]
+        lines[#lines + 1] = Funds.Holdings(n.kind, n.id, n.amount)
+    end
+    -- Gold first, then by name.
+    table.sort(lines, function(a, b)
+        if (a.kind == "g") ~= (b.kind == "g") then return a.kind == "g" end
+        return (a.name or "") < (b.name or "")
+    end)
+    return lines, unknown
+end
+
+local function ClassName(who, class)
+    local c = class and C_ClassColor and C_ClassColor.GetClassColor(class)
+    return c and c:WrapTextInColorCode(who) or who
+end
+
+local function Ago(t)
+    if not t then return "" end
+    local d = time() - t
+    if d < 3600 then return "" end
+    if d < 86400 then return string.format(" (%dh ago)", math.floor(d / 3600)) end
+    return string.format(" (%dd ago)", math.floor(d / 86400))
+end
+
+local function CostTooltip(self)
+    local h = self.hold
+    if not h then return end
+    local F = Hood.Funds
+    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    GameTooltip:SetText(h.name or "?")
+    GameTooltip:AddDoubleLine("Needed for the list", F.Format(h.kind, h.id, h.need, h.icon), 1, 1, 1, 1, 1, 1)
+    local mc = h.me >= h.need and GOOD or SHORT
+    GameTooltip:AddDoubleLine("You have", F.Format(h.kind, h.id, h.me, h.icon), 1, 1, 1, mc[1], mc[2], mc[3])
+    if h.kind == "g" then
+        if (h.bank or 0) > 0 then
+            GameTooltip:AddDoubleLine("Warband bank", F.Format("g", 0, h.bank), 1, 1, 1, 1, 1, 1)
+        end
+        GameTooltip:AddDoubleLine("Whole warband", F.Format("g", 0, h.warband or h.me), 1, 1, 1, 1, 1, 1)
+    elseif h.shared then
+        GameTooltip:AddLine("Warband currency: every character shares this amount.", 0.7, 0.82, 0.79, true)
+    elseif h.transferable then
+        local wc = (h.warband or 0) >= h.need and GOOD or SHORT
+        GameTooltip:AddDoubleLine("Warband could bring here", F.Format("c", h.id, h.warband or h.me, h.icon),
+            1, 1, 1, wc[1], wc[2], wc[3])
+        GameTooltip:AddLine("Transferable: move it from an alt in the currency window. That total allows for "
+            .. "the transfer cost.", 0.7, 0.82, 0.79, true)
+    elseif h.kind == "c" then
+        GameTooltip:AddLine("Each character has their own; it cannot be moved.", 0.7, 0.82, 0.79, true)
+    end
+    if not h.shared and #h.alts > 0 then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("Your other characters", 1, 0.82, 0)
+        for i, a in ipairs(h.alts) do
+            if i > 10 then
+                GameTooltip:AddLine(string.format("and %d more", #h.alts - 10), 0.7, 0.82, 0.79)
+                break
+            end
+            local c = a.enough and GOOD or { 0.8, 0.8, 0.8 }
+            GameTooltip:AddDoubleLine(ClassName(a.who, a.class) .. (a.live and "" or Ago(a.at)),
+                F.Format(h.kind, h.id, a.amount, h.icon) .. (a.enough and "  enough" or ""),
+                1, 1, 1, c[1], c[2], c[3])
+        end
+    elseif not h.shared then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("Log in on your other characters once and SquizzHood notes what they hold.",
+            0.7, 0.82, 0.79, true)
+    end
+    GameTooltip:Show()
+end
+
+local function CostRow(i)
+    local f = tracker
+    f.crows = f.crows or {}
+    local r = f.crows[i]
+    if r then return r end
+    r = CreateFrame("Button", nil, f.body)
+    r:SetHeight(ROW_H)
+    Fill(r, COL.text, "HIGHLIGHT", nil, 0.06):SetAllPoints()
+    r.left = Text(r, "body", 13, COL.text)
+    r.left:SetPoint("LEFT", 22, 0)
+    r.right = Text(r, "bold", 13, COL.text, "RIGHT")
+    r.right:SetPoint("RIGHT", -8, 0)
+    r.left:SetPoint("RIGHT", r.right, "LEFT", -6, 0)
+    ---@type table|nil
+    r.hold = nil
+    r:SetScript("OnEnter", CostTooltip)
+    r:SetScript("OnLeave", GameTooltip_Hide)
+    f.crows[i] = r
+    return r
+end
+
+-- Draws the cost block at y, returns the new y.
+local function DrawCosts(groups, y)
+    local f = tracker
+    for _, r in ipairs(f.crows or {}) do r:Hide() end
+    if not Hood.Funds then return y end
+    local lines, unknown = Totals(groups)
+    if #lines == 0 and unknown == 0 then
+        if f.costHead then f.costHead:Hide(); f.costNote:Hide() end
+        return y
+    end
+    if not f.costHead then
+        f.costHead = Text(f.body, "body", 12, COL.mutedOn)
+        f.costNote = Text(f.body, "body", 12, COL.mutedOn)
+        f.costNote:SetWordWrap(true)
+        f.costNote:SetJustifyV("TOP")
+        f.divider = Fill(f.body, COL.border, "ARTWORK")
+        f.divider:SetHeight(1)
+    end
+    f.divider:ClearAllPoints()
+    f.divider:SetPoint("TOPLEFT", f.body, "TOPLEFT", 14, -y)
+    f.divider:SetPoint("RIGHT", f.body, "RIGHT", -8, 0)
+    f.divider:Show()
+    y = y + 6
+    f.costHead:ClearAllPoints()
+    f.costHead:SetPoint("TOPLEFT", f.body, "TOPLEFT", 14, -y)
+    f.costHead:SetText("To buy it all")
+    f.costHead:Show()
+    y = y + 18
+    for i, h in ipairs(lines) do
+        local r = CostRow(i)
+        r.hold = h
+        r:ClearAllPoints()
+        r:SetPoint("TOPLEFT", f.body, "TOPLEFT", 0, -y)
+        r:SetPoint("RIGHT", f.body, "RIGHT")
+        local F = Hood.Funds
+        r.left:SetText(F.Format(h.kind, h.id, h.need, h.icon) .. (h.kind == "g" and "" or ("  " .. (h.name or ""))))
+        local c, have
+        if h.me >= h.need then c, have = GOOD, "you have it"
+        elseif (h.warband or 0) >= h.need and not h.shared then c, have = CLOSE, "warband has it"
+        elseif h.best >= h.need then c, have = CLOSE, "an alt has it"
+        else c, have = SHORT, "short " .. F.Format(h.kind, h.id, h.need - math.max(h.me, h.warband or 0)) end
+        r.right:SetText(have)
+        r.right:SetTextColor(c[1], c[2], c[3])
+        r:Show()
+        y = y + ROW_H
+    end
+    -- Who could buy the whole list alone.
+    local note
+    if #lines > 0 then
+        local me, alts = Hood.Funds.WhoCanPayAll(lines)
+        if me then note = "|cff70e0b0You can pay for all of it.|r"
+        elseif #alts > 0 then
+            local names = {}
+            for i, a in ipairs(alts) do
+                if i > 4 then names[#names + 1] = "+" .. (#alts - 4); break end
+                names[#names + 1] = ClassName(a.who, a.class)
+            end
+            note = "Enough for all of it on: " .. table.concat(names, ", ")
+        else
+            note = "No one character has enough for all of it."
+        end
+    end
+    if unknown > 0 then
+        local u = string.format("Cost not known yet for %d item%s: open the vendor's shop once.",
+            unknown, unknown == 1 and "" or "s")
+        note = note and (note .. "\n" .. u) or u
+    end
+    f.costNote:ClearAllPoints()
+    f.costNote:SetPoint("TOPLEFT", f.body, "TOPLEFT", 14, -(y + 4))
+    f.costNote:SetWidth(TRACK_W - 24)
+    f.costNote:SetText(note or "")
+    f.costNote:Show()
+    y = y + 8 + f.costNote:GetStringHeight()
+    return y + 6
+end
+
 local function DrawTracker()
     local db = D()
     if not db then return end
@@ -623,6 +822,7 @@ local function DrawTracker()
     for _, r in ipairs(f.vrows) do r:Hide() end
     for _, r in ipairs(f.irows) do r:Hide() end
     f.pinAll:Hide()
+    for _, r in ipairs(f.crows or {}) do r:Hide() end
     if collapsed then
         f.body:Hide()
         f:SetHeight(32)
@@ -668,6 +868,7 @@ local function DrawTracker()
         end
         y = y + 6
     end
+    y = DrawCosts(groups, y)
     if pinnable > 1 and PinMode() ~= "map" and HasTomTom() then
         f.pinAll:ClearAllPoints()
         f.pinAll:SetPoint("TOPLEFT", f.body, "TOPLEFT", 14, -y)
@@ -948,8 +1149,11 @@ ev:RegisterEvent("CURRENCY_DISPLAY_UPDATE")
 ev:RegisterEvent("PLAYER_MONEY")
 ev:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_LOGIN" then
-        -- The catalog answers owned counts a little after login. Its full
-        -- read names the vendor for decor no data file knows (Decor.lua).
+        -- The list is account-wide (SquizzHoodDB), so it is on screen on every
+        -- character from the moment they log in. The catalog answers owned
+        -- counts a little after login, so draw again then; its full read names
+        -- the vendor for decor no data file knows (Decor.lua).
+        Refresh()
         C_Timer.After(5, Refresh)
         local db = D()
         if db and next(db.shopping) then

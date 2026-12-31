@@ -40,6 +40,16 @@ checking an API.
   `perl .tools/att-vendors.pl <att clone> > Data/VendorData.lua`, and update
   the commit hash in its header. The extractor resolves ATT's MAP constants
   and file-local coord tables (`EndeavorVendorCoords`).
+- `ShoppingFunds.lua`: what the list costs and who can pay. Costs per item:
+  seen at the shop (`vendorCosts`) > VendorData `costs` (flat kind, id,
+  amount triples) > the catalog's cost text (icon -> currencyID). Holdings:
+  gold (you, warband bank, alts' last-login gold), warband-wide currencies
+  (one pool), transferable ones (live alt amounts from
+  `FetchCurrencyDataFromAccountCharacters`, warband total after
+  `GetCostToTransferCurrency`), character-only currencies and items (alts'
+  last-login snapshot, `SquizzHoodDB.chars[guid]`). The game shows addons no
+  other character's gold or character-only currencies; that is why the
+  snapshot exists.
 - `Shopping.lua`: the decor shopping list (Kelli's request, 2027-01-01):
   `SquizzHoodDB.shopping[decorID] = {want, base}`, progress counted from
   owned + bags against `base`, so manual purchases count. The tracker card,

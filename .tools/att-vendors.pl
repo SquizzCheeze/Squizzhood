@@ -1,28 +1,56 @@
 #!/usr/bin/perl
-# Extract decor vendors (npcID, name, coords, decor itemIDs) from AllTheThings'
-# .contrib/.db (MIT). Usage: perl att-vendors.pl <att root> > out.lua
+# Extract decor vendors (npcID, name, coords, decor itemIDs and their costs)
+# from AllTheThings' .contrib/.db (MIT). Usage:
+#   perl att-vendors.pl <att root> > Data/VendorData.lua
+# Needs .contrib/.db/standard and .contrib/.db/shared/lib/Constants.
 use strict; use warnings;
 use File::Find;
 my $root = shift or die "root?";
-my %map;   # constant name -> uiMapID, assigned in file order (last wins)
-open my $mf, '<', "$root/.contrib/.db/shared/lib/Constants/Maps.lua" or die $!;
-while (<$mf>) {
-    next unless /^\s*((?:MAP\.)?[A-Z0-9_.]+)\s*=\s*(\d+)/;
-    my ($k, $v) = ($1, $2);
-    $map{$k} = $v;
-}
+my $const = "$root/.contrib/.db/shared/lib/Constants";
+
+my %map;   # map constant -> uiMapID, in file order (last wins)
+open my $mf, '<', "$const/Maps.lua" or die $!;
+while (<$mf>) { $map{$1} = $2 if /^\s*((?:MAP\.)?[A-Z0-9_.]+)\s*=\s*(\d+)/ }
 close $mf;
 sub mapid { my $k = shift; return $k if $k =~ /^\d+$/; return $map{$k} // $map{"MAP.$k"}; }
 
-my (%name, %coords, %items, %unres);
+my (%cur, %itemc);   # currency and item constants
+for (['Currencies.lua', \%cur], ['Items.lua', \%itemc]) {
+    my ($file, $h) = @$_;
+    open my $fh, '<', "$const/$file" or next;
+    while (<$fh>) { $h->{$1} = $2 if /^\s*([A-Z0-9_]+)\s*=\s*(\d+)/ }
+    close $fh;
+}
+
+my (%name, %coords, %items, %unres, %unresCost);
 my @files;
 find(sub { push @files, $File::Find::name if /\.lua$/ }, "$root/.contrib/.db/standard");
+
+# cost = { { "c", NAME, n }, { "g", n }, { "i", NAME, n } } -> [[kind, id, n], ...]
+sub parse_cost {
+    my ($text, $local) = @_;
+    my @out;
+    while ($text =~ /\{\s*"([cgi])"\s*,\s*([A-Za-z0-9_.]+)\s*(?:,\s*(\d+))?\s*\}/g) {
+        my ($k, $a, $n) = ($1, $2, $3);
+        if ($k eq 'g') { push @out, ['g', 0, $a] if $a =~ /^\d+$/; next }
+        # File-local constants first (Talebound's BOUND_SILVER), then the shared
+        # tables; an "i" naming a currency constant is ATT's typo for "c".
+        my $id = $a =~ /^\d+$/ ? $a : ($local->{$a} // ($k eq 'c' ? $cur{$a} : $itemc{$a}));
+        if (!defined $id && $k eq 'i' && defined $cur{$a}) { $k = 'c'; $id = $cur{$a} }
+        if (defined $id && defined $n) { push @out, [$k, $id, $n] } else { $unresCost{$a}++; return undef }
+    }
+    return @out ? \@out : undef;
+}
+
+my %cost;   # "$npc:$item" -> cost list
 for my $f (sort @files) {
     open my $fh, '<', $f or next;
-    # File-local coordinate tables: local NAME = { { x, y, MAP }, ... }
-    my %cvar; { my $cur;
-        open my $pre, '<', $f or next;
-        while (my $l = <$pre>) {
+    my @lines = <$fh>;
+    close $fh;
+    # File-local constants: coordinate tables and plain numbers.
+    my (%cvar, %local); { my $cur;
+        for my $l (@lines) {
+            $local{$1} = $2 if $l =~ /^local\s+([A-Z][A-Z0-9_]*)\s*=\s*(\d+)\s*;?/;
             if ($l =~ /^local\s+([A-Za-z_]\w*)\s*=\s*\{\s*$/) { $cur = $1; next }
             if ($cur) {
                 if ($l =~ /^\}/) { $cur = undef; next }
@@ -31,42 +59,99 @@ for my $f (sort @files) {
                 } else { $cur = undef }
             }
         }
-        close $pre;
     }
-    my @stack; my $depth = 0; my $incoords = 0;
-    while (my $line = <$fh>) {
+    my $coupons = $cur{COMMUNITY_COUPONS};
+    my @stack;   # { kind => npc|item|shared, depth, id, cost, decor, header }
+    my $depth = 0; my $incoords = 0;
+    my $nearest = sub { my $k = shift; for (reverse @stack) { return $_ if $_->{kind} eq $k } undef };
+    my $shared = sub { for (reverse @stack) { return $_->{cost} if $_->{kind} eq 'shared' && $_->{cost} } undef };
+    my $record = sub {
+        my ($item, $c) = @_;
+        my $v = $nearest->('npc') or return;
+        $items{$v->{id}}{$item} = 1;
+        $c //= $shared->();
+        $cost{"$v->{id}:$item"} //= $c if $c;
+    };
+    for my $line (@lines) {
         my $code = $line; $code =~ s/--.*$//;
+        my $o = () = $code =~ /\{/g; my $c = () = $code =~ /\}/g;
+        my $after = $depth + $o - $c;
+        my $decor = $line =~ /\(DECOR!\)/;
+
         if ($line =~ /\bn\((\d+),\s*\{\s*--\s*(.+?)\s*(?:<.*)?$/) {
             my ($id, $nm) = ($1, $2);
             $nm =~ s/\s+$//; $nm =~ s/\s*\[.*?\]\s*$//;
             $name{$id} //= $nm;
-            push @stack, { id => $id, depth => $depth };
+            push @stack, { kind => 'npc', id => $id, depth => $depth };
         }
-        my $top = @stack ? $stack[-1]{id} : undef;
-        if ($top) {
+        if ($code =~ /sharedData\(\s*\{/) {
+            my $ctx = { kind => 'shared', depth => $depth, header => 1 };
+            my $cc = $code =~ /cost\s*=\s*(\{.*)/ ? parse_cost($1, \%local) : undef;
+            $ctx->{cost} = $cc if $cc;
+            push @stack, $ctx;
+        } elsif ($code =~ /\bcost\s*=\s*(\{.*)/) {
+            my $cc = parse_cost($1, \%local);
+            my $top = $stack[-1];
+            if ($cc && $top && ($top->{kind} eq 'item' || ($top->{kind} eq 'shared' && $top->{header}))) {
+                $top->{cost} = $cc;
+            }
+        }
+        if (@stack && $stack[-1]{kind} eq 'shared' && $code =~ /\}\s*,\s*\{/) { $stack[-1]{header} = 0 }
+
+        if ($code =~ /\bi_DecorCoupons\((\d+)\s*,\s*(\d+)/) {
+            $record->($1, $coupons ? [['c', $coupons, $2]] : undef);
+        } elsif ($code =~ /\bi\((\d+)/) {
+            my $id = $1;
+            if ($after > $depth && $code =~ /\bi\(\d+\s*,\s*\{\s*$/) {
+                push @stack, { kind => 'item', id => $id, depth => $depth, decor => $decor };
+            } elsif ($decor) {
+                my $inline = $code =~ /\bcost\s*=\s*(\{.*)/ ? parse_cost($1, \%local) : undef;
+                $record->($id, $inline);
+            }
+        }
+
+        my $topnpc = $nearest->('npc');
+        if ($topnpc) {
+            my $t = $topnpc->{id};
             if ($code =~ /\bcoords\s*=\s*\{/) { $incoords = 1 }
             if ($code =~ /\bcoords?\s*=/ || $incoords) {
                 while ($code =~ /\{\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([A-Z0-9_.]+)\s*\}/g) {
                     my $m = mapid($3);
-                    if (defined $m) { push @{$coords{$top}}, [$m, $1, $2] } else { $unres{$3}++ }
+                    if (defined $m) { push @{$coords{$t}}, [$m, $1, $2] } else { $unres{$3}++ }
                 }
             }
-            if ($code =~ /\bcoords?\s*=\s*([A-Za-z_]\w*)\s*,/ && $cvar{$1}) { push @{$coords{$top}}, @{$cvar{$1}} }
-            if ($line =~ /\bi\((\d+)[,)].*\(DECOR!\)/) { $items{$top}{$1} = 1 }
-            if ($code =~ /\bi_DecorCoupons\((\d+)/) { $items{$top}{$1} = 1 }
+            if ($code =~ /\bcoords?\s*=\s*([A-Za-z_]\w*)\s*,/ && $cvar{$1}) { push @{$coords{$t}}, @{$cvar{$1}} }
         }
-        my $o = () = $code =~ /\{/g; my $c = () = $code =~ /\}/g;
-        $depth += $o - $c;
+        $depth = $after;
         $incoords = 0 if $incoords && $code =~ /\}\s*,\s*$/ && $code !~ /\{/;
-        while (@stack && $depth <= $stack[-1]{depth}) { pop @stack }
+        while (@stack && $depth <= $stack[-1]{depth}) {
+            my $x = pop @stack;
+            if ($x->{kind} eq 'item' && $x->{decor}) {
+                push @stack, $x; my $own = $x->{cost}; pop @stack;   # resolve with the stack it lived in
+                my $v = $nearest->('npc');
+                if ($v) {
+                    $items{$v->{id}}{$x->{id}} = 1;
+                    my $cc = $own // $shared->();
+                    $cost{"$v->{id}:$x->{id}"} //= $cc if $cc;
+                }
+            }
+        }
     }
-    close $fh;
 }
 print STDERR "unresolved map constants: ", join(", ", sort keys %unres), "\n" if %unres;
+print STDERR "unresolved cost constants: ", join(", ", sort keys %unresCost), "\n" if %unresCost;
+
 my @ids = sort { $a <=> $b } grep { $items{$_} } keys %items;
-my ($withc, $without) = (0, 0);
-print "-- Generated from AllTheThings (MIT, see Data/LICENSE-AllTheThings.txt).\n";
-print "-- [npcID] = { name, { uiMapID, x, y }, ... }, then itemID -> npcIDs.\n";
+my ($withc, $without, $costs) = (0, 0, 0);
+print "-- Generated from AllTheThings (MIT, see Data/LICENSE-AllTheThings.txt),\n";
+print "-- .contrib/.db/standard at commit COMMIT: every NPC whose stock holds a\n";
+print "-- decor item, with ATT's coordinates and costs. Shopping.lua prefers what\n";
+print "-- it learns in game (positions, costs at the shop) over these. Regenerate\n";
+print "-- with .tools/att-vendors.pl (see CLAUDE.md); do not edit by hand.\n";
+print "-- vendors: [npcID] = { name, { uiMapID, x, y }, ... }\n";
+print "-- items:   [itemID] = { npcID, ... }\n";
+print "-- costs:   [npcID] = { [itemID] = { kind, id, amount, ... } }, kind c\n";
+print "--          currency, g gold (id 0, amount in copper), i item.\n";
 print "local _, ns = ...\nns.VendorData = {\n    vendors = {\n";
 for my $id (@ids) {
     my %seen; my @c = grep { !$seen{"$_->[0]:$_->[1]:$_->[2]"}++ } @{$coords{$id} || []};
@@ -80,5 +165,17 @@ for my $id (@ids) { push @{$byItem{$_}}, $id for keys %{$items{$id}} }
 for my $it (sort { $a <=> $b } keys %byItem) {
     print "        [$it] = { ", join(", ", @{$byItem{$it}}), " },\n";
 }
+print "    },\n    costs = {\n";
+for my $id (@ids) {
+    my @its = sort { $a <=> $b } grep { $cost{"$id:$_"} } keys %{$items{$id}};
+    next unless @its;
+    print "        [$id] = {\n";
+    for my $it (@its) {
+        $costs++;
+        print "            [$it] = { ", join(", ", map { "\"$_->[0]\", $_->[1], $_->[2]" } @{$cost{"$id:$it"}}), " },\n";
+    }
+    print "        },\n";
+}
 print "    },\n}\n";
-print STDERR "vendors: ", scalar(@ids), " (with coords $withc, without $without), items: ", scalar(keys %byItem), "\n";
+print STDERR "vendors: ", scalar(@ids), " (with coords $withc, without $without), items: ",
+    scalar(keys %byItem), ", priced: $costs\n";
