@@ -111,6 +111,7 @@ local function Leaf(kind, asset)
     elseif kind == 86 then return Achieved(asset)
     elseif kind == 110 then return OnQuest(asset)
     elseif kind == 116 then return (asset == 0 and faction == "Horde") or (asset == 1 and faction == "Alliance")
+    elseif kind == 436 then return false   -- the house teleport: TELEPORTS' own entry instead
     end
     return nil
 end
@@ -261,6 +262,70 @@ local function KnownFlightPaths()
 end
 
 -- ============================================================================
+-- Teleports SquizzHood knows about without having seen you use them
+-- ============================================================================
+
+-- item: the toy or item that casts spell. dest: a data node's place, or
+-- "bind" (your hearthstone's inn: learned when you use it), or a function.
+-- A learned arrival (travel.spells[spell]) replaces dest, except for kept ones.
+local TELEPORTS = {
+    { spell = 8690, item = 6948, dest = "bind" },                           -- Hearthstone
+    { spell = 171253, item = 110560, dest = function()                      -- Garrison Hearthstone
+        return (Cond(28959) and 153) or (Cond(28958) and 154) or nil end },
+    { spell = 222695, item = 140192, dest = 258 },                          -- Dalaran Hearthstone
+    -- Personal Key to the Arcantina: into the Arcantina, whose portal leads to
+    -- Silvermoon (user, 2027-01-01). Kept as one step to Silvermoon.
+    { spell = 1255801, item = 253629, dest = 611, keep = true, cost = 45,
+        text = "Use the Personal Key to the Arcantina, then take its portal to Silvermoon" },
+}
+
+-- The neighbourhoods' way back. The game's data has only the portals in, so
+-- these sit where those drop you; using one corrects its spot (Learn).
+local HOOD_EXITS = {
+    { from = 536, to = 535, text = "Take the portal back to Stormwind" },   -- Founder's Point
+    { from = 537, to = 538, text = "Take the portal back to Orgrimmar" },   -- Razorwind Shores
+}
+
+local function ItemOwned(item)
+    if PlayerHasToy and PlayerHasToy(item) then return true, "toy" end
+    if C_Item.GetItemCount(item) > 0 then return true, "item" end
+    return false
+end
+
+local function ItemReady(item)
+    local ok, start, dur = pcall(C_Container.GetItemCooldown, item)
+    if not ok or not start then return true end
+    if issecretvalue and (issecretvalue(start) or issecretvalue(dur)) then return true end
+    return start == 0 or (start + dur - GetTime()) < 30
+end
+
+-- Your houses (C_Housing.GetPlayerOwnedHouses answers by event).
+local myHouses = {}
+
+local function HomeDest(h)
+    local db = D()
+    local learned = db and db.travel.home and db.travel.home[h.houseGUID]
+    if learned then return learned[1], learned[2], learned[3] end
+    local n = PD.nodes[faction == "Horde" and 569 or 567]
+    return n[2], n[3], n[4]
+end
+
+local function HomeReady()
+    local ok, cd = pcall(C_Housing.GetVisitCooldownInfo)
+    if not ok or type(cd) ~= "table" or not cd.isEnabled then return true end
+    if issecretvalue and (issecretvalue(cd.startTime) or issecretvalue(cd.duration)) then return true end
+    return (cd.startTime + cd.duration - GetTime()) < 30
+end
+
+local function UseIcon(use)
+    if use.type == "teleporthome" then return "Interface/Icons/inv_misc_rune_01" end
+    if use.item then return C_Item.GetItemIconByID(use.item) end
+    if use.spell then return C_Spell.GetSpellTexture(use.spell) end
+    return nil
+end
+Route.UseIcon = UseIcon
+
+-- ============================================================================
 -- The graph, and the quickest way through it
 -- ============================================================================
 
@@ -320,20 +385,71 @@ local function Build(goal)
             local cost = math.max(5, E[i + 2])
             if a.kind == "cast" then
                 -- A portal you cast leaves from wherever you are.
-                table.insert(S.out, { to = b, cost = cost + SPELL_COST, step = { text = a.text, spell = true } })
+                local c = PD.conds[PD.nodes[a.id][5]]
+                local cast
+                for k = 2, 5 do
+                    local sid = c and c.spells and c.spells[k]
+                    if sid and sid > 0 and Known(sid) then cast = sid; break end
+                end
+                table.insert(S.out, { to = b, cost = cost + SPELL_COST, step = { text = a.text, spell = true,
+                    use = cast and { type = "spell", spell = cast } or nil } })
             else
                 table.insert(a.out, { to = b, cost = cost, step = { text = a.text, at = a } })
             end
         end
     end
 
+    -- Teleports: the ones SquizzHood knows, then the ones it has seen you use.
+    local builtin = {}
+    for _, t in ipairs(TELEPORTS) do
+        builtin[t.spell] = true
+        local owned, how = ItemOwned(t.item)
+        if owned and ItemReady(t.item) then
+            local learned = db and db.travel.spells[t.spell]
+            local inst, x, y
+            if learned and not t.keep then
+                inst, x, y = learned[1], learned[2], learned[3]
+                if t.dest == "bind" and learned[6] and learned[6] ~= GetBindLocation() then inst = nil end
+            elseif t.dest ~= "bind" then
+                local id = type(t.dest) == "function" and t.dest() or t.dest
+                local n = id and PD.nodes[id]
+                if n then inst, x, y = n[2], n[3], n[4] end
+            end
+            if inst then
+                local to = Add({ kind = "arrive", inst = inst, x = x, y = y, out = {} })
+                local name = C_Item.GetItemNameByID(t.item) or C_Spell.GetSpellName(t.spell) or "a teleport"
+                table.insert(S.out, { to = to, cost = t.cost or SPELL_COST, step = { text = t.text or ("Use " .. name),
+                    spell = true, use = { type = how, item = t.item, spell = t.spell } } })
+            end
+        end
+    end
+    for _, h in ipairs(myHouses) do
+        if HomeReady() then
+            local inst, x, y = HomeDest(h)
+            local to = Add({ kind = "arrive", inst = inst, x = x, y = y, out = {} })
+            table.insert(S.out, { to = to, cost = SPELL_COST, step = {
+                text = "Teleport to your house" .. (h.neighborhoodName and (" in " .. h.neighborhoodName) or ""),
+                spell = true, use = { type = "teleporthome", house = h } } })
+        end
+    end
+    for _, e in ipairs(HOOD_EXITS) do
+        local a, b = PD.nodes[e.from], PD.nodes[e.to]
+        local fix = db and db.travel.fix["exit" .. e.from]
+        if a and b and Cond(b[5]) then
+            local from = Add({ kind = "learned", inst = a[2], x = fix and fix[1] or a[3], y = fix and fix[2] or a[4], out = {} })
+            local to = Add({ kind = "arrive", inst = b[2], x = b[3], y = b[4], out = {} })
+            table.insert(from.out, { to = to, cost = 30, step = { text = e.text, at = from } })
+        end
+    end
+
     -- Learned teleports and portals.
     if db then
         for spellID, t in pairs(db.travel.spells) do
-            if SpellUsable(spellID) then
+            if not builtin[spellID] and SpellUsable(spellID) then
                 local to = Add({ kind = "arrive", inst = t[1], x = t[2], y = t[3], out = {} })
                 local name = C_Spell.GetSpellName(spellID) or t[4] or "a teleport"
-                table.insert(S.out, { to = to, cost = SPELL_COST, step = { text = "Use " .. name, spell = true } })
+                table.insert(S.out, { to = to, cost = SPELL_COST, step = { text = "Use " .. name, spell = true,
+                    use = { type = "spell", spell = spellID } } })
             end
         end
         for _, p in ipairs(db.travel.portals) do
@@ -416,6 +532,8 @@ end
 -- Following a route
 -- ============================================================================
 
+local lastSpell   -- { id, t } or { home = houseGUID, t }: what moved you, for Learn
+
 local active   -- { vendor, goal = {inst,x,y,name}, steps, at }
 local tomtomUID
 
@@ -433,7 +551,95 @@ local function PointArrow(step, quiet)
     tomtomUID = Hood.Shop.PinPoint(map, x, y, step.text, quiet)
 end
 
-local function Redraw() if Hood.Shop and Hood.Shop.Refresh then Hood.Shop.Refresh() end end
+-- ----------------------------------------------------------------------------
+-- The button that uses the teleport a step asks for: a secure action button
+-- (item, toy, spell, or Blizzard's own "teleporthome" action), under the
+-- arrow: TomTom's text, or Blizzard's on-screen marker, or the card.
+-- A secure frame anchored to another frame makes that one protected in
+-- combat, and Blizzard moves its marker every frame, so at the start of a
+-- fight the button lets go and hides, and comes back after it.
+-- ----------------------------------------------------------------------------
+
+local useBtn, useDirty
+
+local function UseButton()
+    if useBtn then return useBtn end
+    local b = CreateFrame("Button", "SquizzHoodRouteUse", UIParent, "SecureActionButtonTemplate")
+    b:SetSize(34, 34)
+    b:SetFrameStrata("MEDIUM")
+    b:RegisterForClicks("AnyUp")
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetAllPoints()
+    b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    local hl = b:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetColorTexture(1, 1, 1, 0.2)
+    b.label = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    b.label:SetPoint("TOP", b, "BOTTOM", 0, -2)
+    b.label:SetText("Click to use")
+    b:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(self.stepText or "Use")
+        GameTooltip:AddLine("The next step of SquizzHood's route.", 0.7, 0.82, 0.79, true)
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", GameTooltip_Hide)
+    b:SetScript("PreClick", function(self)
+        if self.house then lastSpell = { home = self.house.houseGUID, t = GetTime() } end
+    end)
+    b:Hide()
+    useBtn = b
+    return b
+end
+
+local function PlaceUse(b)
+    b:ClearAllPoints()
+    local arrow = _G.TomTomCrazyArrow
+    local marker = _G.SuperTrackedFrame
+    if arrow and arrow:IsVisible() then
+        b:SetPoint("TOP", arrow.tta or arrow, "BOTTOM", 0, -6)
+    elseif marker and marker:IsVisible() and C_SuperTrack.IsSuperTrackingUserWaypoint and C_SuperTrack.IsSuperTrackingUserWaypoint() then
+        b:SetPoint("TOP", marker.DistanceText or marker, "BOTTOM", 0, -6)
+    elseif _G.SquizzHoodShoppingList and _G.SquizzHoodShoppingList:IsVisible() then
+        b:SetPoint("TOPRIGHT", _G.SquizzHoodShoppingList, "TOPLEFT", -8, -4)
+    else
+        b:SetPoint("CENTER", UIParent, "CENTER", 0, -160)
+    end
+end
+
+local function UpdateUse()
+    if InCombatLockdown() then useDirty = true; return end
+    useDirty = nil
+    local step = active and active.steps and active.steps[1]
+    local use = step and step.use
+    local b = UseButton()
+    if not use then b:Hide(); return end
+    for _, k in ipairs({ "type", "item", "toy", "spell", "house-neighborhood-guid", "house-guid", "house-plot-id" }) do
+        b:SetAttribute(k, nil)
+    end
+    b.house = nil
+    if use.type == "toy" then
+        b:SetAttribute("type", "toy"); b:SetAttribute("toy", use.item)
+    elseif use.type == "item" then
+        b:SetAttribute("type", "item"); b:SetAttribute("item", "item:" .. use.item)
+    elseif use.type == "spell" then
+        b:SetAttribute("type", "spell"); b:SetAttribute("spell", use.spell)
+    elseif use.type == "teleporthome" then
+        local h = use.house
+        b:SetAttribute("type", "teleporthome")
+        b:SetAttribute("house-neighborhood-guid", h.neighborhoodGUID)
+        b:SetAttribute("house-guid", h.houseGUID)
+        b:SetAttribute("house-plot-id", h.plotID)
+        b.house = h
+    end
+    b.stepText = step.text
+    b.icon:SetTexture(UseIcon(use) or 134400)
+    PlaceUse(b)
+    b:Show()
+end
+Route.UpdateUse = UpdateUse
+
+local function Redraw() UpdateUse(); if Hood.Shop and Hood.Shop.Refresh then Hood.Shop.Refresh() end end
 
 local Replan
 local function RetrySoon()
@@ -538,7 +744,6 @@ end
 -- ============================================================================
 
 local last              -- { inst, x, y, t }
-local lastSpell         -- { id, t }
 local skipUntil = 0     -- after a summon, death or taxi
 
 local function NearestNode(inst, x, y, types, within)
@@ -557,10 +762,25 @@ local function Learn(from, to)
     if not db then return end
     local now = time()
     if lastSpell and GetTime() - lastSpell.t < 20 then
+        if lastSpell.home then
+            db.travel.home = db.travel.home or {}
+            db.travel.home[lastSpell.home] = { to.inst, to.x, to.y, now }
+            lastSpell = nil
+            return
+        end
+        if lastSpell.id == 1255801 then lastSpell = nil; return end   -- kept as one step (TELEPORTS)
         local name = C_Spell.GetSpellName(lastSpell.id)
-        db.travel.spells[lastSpell.id] = { to.inst, to.x, to.y, name, now }
+        db.travel.spells[lastSpell.id] = { to.inst, to.x, to.y, name, now, lastSpell.id == 8690 and GetBindLocation() or nil }
         lastSpell = nil
         return
+    end
+    -- A neighbourhood's way back: put it where you really took it.
+    for _, e in ipairs(HOOD_EXITS) do
+        local a = PD.nodes[e.from]
+        if a and a[2] == from.inst and Dist(a[3], a[4], from.x, from.y) < 150 then
+            db.travel.fix["exit" .. e.from] = { from.x, from.y }
+            return
+        end
     end
     -- A portal at "from". Mend a data portal close by.
     local nodeID = NearestNode(from.inst, from.x, from.y, { [0] = true, [1] = true }, 80)
@@ -595,6 +815,7 @@ local function Sample()
     end
     last = { inst = inst, x = x, y = y, t = now }
     if active then Near() end
+    if active and useBtn and useBtn:IsShown() and not InCombatLockdown() then PlaceUse(useBtn) end
 end
 
 -- ============================================================================
@@ -609,9 +830,24 @@ ev:RegisterEvent("CONFIRM_SUMMON")
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 ev:RegisterEvent("PLAYER_CONTROL_GAINED")
 ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+ev:RegisterEvent("PLAYER_REGEN_DISABLED")
+ev:RegisterEvent("PLAYER_HOUSE_LIST_UPDATED")
 ev:SetScript("OnEvent", function(_, event, unit, _, spellID)
     if event == "PLAYER_LOGIN" then
         ticker = ticker or C_Timer.NewTicker(1, Sample)
+        C_Timer.After(12, function() if C_Housing and C_Housing.GetPlayerOwnedHouses then C_Housing.GetPlayerOwnedHouses() end end)
+    elseif event == "PLAYER_HOUSE_LIST_UPDATED" then
+        myHouses = {}
+        for _, h in ipairs(type(unit) == "table" and unit or {}) do
+            if h.houseGUID and h.neighborhoodGUID and h.plotID then myHouses[#myHouses + 1] = h end
+        end
+    elseif event == "PLAYER_REGEN_DISABLED" then
+        if useBtn and useBtn:IsShown() then
+            useBtn:ClearAllPoints()
+            useBtn:SetPoint("CENTER", UIParent, "CENTER", 0, -160)
+            useBtn:Hide()
+            useDirty = true
+        end
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
         if unit == "player" and spellID and not (issecretvalue and issecretvalue(spellID)) then
             lastSpell = { id = spellID, t = GetTime() }
@@ -623,6 +859,7 @@ ev:SetScript("OnEvent", function(_, event, unit, _, spellID)
         -- position settles.
         if active then C_Timer.After(2, function() if active then active.waiting = nil; Replan(true) end end) end
     elseif event == "PLAYER_REGEN_ENABLED" then
+        if useDirty then UpdateUse() end
         if active and not active.steps then Replan(true) end
     end
 end)

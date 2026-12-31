@@ -30,6 +30,10 @@ V1.1
   under the vendor on the card; Stop ends it. The portals come from the
   game's own travel data, and SquizzHood learns the ones you use, so a
   portal it has slightly out of place mends itself.
+- Routes use your Hearthstone, Garrison and Dalaran Hearthstones, the
+  Personal Key to the Arcantina and the teleport to your house, and know
+  the portals from the neighbourhoods back to Stormwind and Orgrimmar.
+  When a step is one of those, a button to use it shows under the arrow.
 - The list is the same on every character, and shows as soon as you log in.
 - /sqhood shop shows or hides the list.
 

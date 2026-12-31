@@ -73,6 +73,15 @@ checking an API.
   teleports by spellID, learned portals, and `fix[nodeID]` (a data portal's
   measured spot). World/map conversion via C_Map; the axis order is checked
   against Orgrimmar's portal room once.
+  `TELEPORTS`: Hearthstone 6948/8690 (inn learned, dropped when
+  GetBindLocation changes), Garrison 110560/171253, Dalaran 140192/222695,
+  Personal Key to the Arcantina 253629/1255801 (one step to Silvermoon,
+  never learned). House teleport: secure `teleporthome` with the house's
+  GUIDs; ModifierTree type 436 (owns a house) reads false so the data's own
+  cast node is never offered. `HOOD_EXITS`: hand-placed return portals,
+  mended in `travel.fix["exit<node>"]`. The use button is a secure action
+  button under TomTom's arrow / SuperTrackedFrame; it detaches and hides on
+  PLAYER_REGEN_DISABLED (anchoring would make Blizzard's marker protected).
 - `Shopping.lua`: the decor shopping list (Kelli's request, 2027-01-01):
   `SquizzHoodDB.shopping[decorID] = {want, base}`, progress counted from
   owned + bags against `base`, so manual purchases count. The tracker card,
