@@ -106,7 +106,8 @@ end)
 --     first and reads its slots at PLAYER_LOGIN.
 --   * LibDataBroker-1.1, which Titan Panel, ChocolateBar, Bazooka, ElvUI and
 --     others display. We do not ship the library: when another addon carries
---     it, it is there by PLAYER_LOGIN and we add a feed to it.
+--     it, it is there by PLAYER_LOGIN and we add a feed to it. (Since the
+--     minimap button we ship it too, in Libs/.)
 
 local DT = {}
 ns.DataTexts = DT
