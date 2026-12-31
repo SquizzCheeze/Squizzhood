@@ -435,16 +435,39 @@ end
 
 local function Redraw() if Hood.Shop and Hood.Shop.Refresh then Hood.Shop.Refresh() end end
 
-local function Replan(quiet)
+local Replan
+local function RetrySoon()
+    if not active or active.retrying then return end
+    active.retrying = true
+    C_Timer.After(3, function()
+        if active then active.retrying = nil; Replan(true) end
+    end)
+end
+
+Replan = function(quiet)
     if not active then return end
-    if InCombatLockdown() then return end
+    if InCombatLockdown() then return end   -- PLAYER_REGEN_ENABLED replans
     local steps, why = Plan(active.goal)
     if not steps then
-        if not quiet then Say("no route found (%s); pinning the vendor instead.", why or "?") end
-        local v = active.vendor
-        active = nil
-        Hood.Shop.Pin(v, quiet, true)
-        Redraw()
+        -- Right after a portal or loading screen the game has no position for
+        -- you for a moment. That used to end the route (user report
+        -- 2027-01-01); now it keeps the route and tries again.
+        if why == "no position" then
+            active.steps = nil
+            RetrySoon()
+            Redraw()
+            return
+        end
+        if not active.steps then
+            -- No way there at all from the start: pin the vendor instead.
+            if not quiet then Say("no route found; pinning the vendor instead.") end
+            local v = active.vendor
+            active = nil
+            Hood.Shop.Pin(v, quiet, true)
+            Redraw()
+            return
+        end
+        RetrySoon()   -- had a route: keep the old steps, try again shortly
         return
     end
     local first = steps[1]
@@ -476,7 +499,10 @@ end
 --- The vendor being routed to, its next step, and how many steps remain.
 function Route.Active()
     if not active then return nil end
-    return active.vendor, active.steps and active.steps[1], active.steps and #active.steps or 0
+    if not active.steps then
+        return active.vendor, { text = "working out the route from here..." }, 0
+    end
+    return active.vendor, active.steps[1], #active.steps
 end
 
 -- Close to the next step's spot: done with it (the last one: arrived).

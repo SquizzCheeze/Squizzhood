@@ -948,7 +948,9 @@ local function DrawTracker()
         r.pin.text:SetText(step and "Stop" or "Pin")
         local h = 38
         if step then
-            r.step:SetText(string.format("|cffffd100Next|r (%d step%s): %s", left, left == 1 and "" or "s", step.text))
+            r.step:SetText(left > 0
+                and string.format("|cffffd100Next|r (%d step%s): %s", left, left == 1 and "" or "s", step.text)
+                or ("|cffffd100Route:|r " .. step.text))
             r.step:Show()
             h = 38 + math.ceil(r.step:GetStringHeight()) + 2
         else
