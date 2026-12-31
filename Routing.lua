@@ -458,18 +458,20 @@ Replan = function(quiet)
             Redraw()
             return
         end
-        if not active.steps then
-            -- No way there at all from the start: pin the vendor instead.
-            if not quiet then Say("no route found; pinning the vendor instead.") end
-            local v = active.vendor
-            active = nil
-            Hood.Shop.Pin(v, quiet, true)
-            Redraw()
-            return
+        -- No way out that SquizzHood knows of, as in the Arcantina, whose exit
+        -- portal is not in the game's travel data (user report 2027-01-01).
+        -- Keep the route: going through any portal replans from where you
+        -- come out, and learns that portal for next time.
+        if not active.stuck and not quiet then
+            Say("no way from here that I know of. Take a portal out and the route carries on from where you arrive.")
         end
-        RetrySoon()   -- had a route: keep the old steps, try again shortly
+        active.stuck = true
+        active.steps = nil
+        ClearArrow()
+        Redraw()
         return
     end
+    active.stuck = nil
     local first = steps[1]
     local same = active.steps and active.steps[1] and active.steps[1].text == first.text
     active.steps = steps
@@ -500,7 +502,8 @@ end
 function Route.Active()
     if not active then return nil end
     if not active.steps then
-        return active.vendor, { text = "working out the route from here..." }, 0
+        return active.vendor, { text = active.stuck and "no known way from here: take a portal out and the route picks up"
+            or "working out the route from here..." }, 0
     end
     return active.vendor, active.steps[1], #active.steps
 end
@@ -583,7 +586,6 @@ local function Sample()
     local inst, x, y = PlayerWorld()
     if not inst then return end   -- inside a dungeon or loading: keep the last spot
     local now = GetTime()
-    if IsInInstance() then last = nil; return end
     if last and now > skipUntil then
         local jumped = inst ~= last.inst or (now - last.t <= 3 and Dist(x, y, last.x, last.y) > 500)
         if jumped then
