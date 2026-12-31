@@ -16,6 +16,11 @@ local FLAT = T.textures.flat
 
 -- Highlights per version, newest first. Keyed by the .toc Version string.
 local RELEASE_NOTES = {
+    ["1.1"] = {
+        "Shopping list (Kelli's idea): add decor on the Decor tab with how many you want. A small card on screen shows what to buy, from which vendor and where.",
+        "Pin a vendor with TomTom or Blizzard's map pin.",
+        "At the vendor's shop, Buy all buys everything on your list that they sell, in one click.",
+    },
     ["1.0"] = {
         "The endeavour running in every neighbourhood your Battle.net friends, guild members and you live in, plus the house finder's public ones, all in one window.",
         "Visit a friend's house or a public neighbourhood in one click.",

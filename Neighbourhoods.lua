@@ -850,6 +850,8 @@ local function Help()
     Say("/sqhood houses - houses that can be visited this session")
     Say("/sqhood auto - background scans every 30 minutes on/off")
     Say("/sqhood minimap - show or hide the minimap button")
+    Say("/sqhood shop [clear] - show or hide the decor shopping list (or empty it)")
+    Say("/sqhood pins auto | tomtom | map - where vendor waypoints go")
     Say("/sqhood notes - what changed in this version (/sqhood welcome: the first-run note)")
     Say("/sqhood catalog - state of the housing catalog read (and read it again)")
     Say("/sqhood verbose - toggle a line per answer")
@@ -953,6 +955,18 @@ SlashCmdList.SQUIZZHOOD = function(msg)
         for _, c in pairs(cat or {}) do n = n + 1; if c.vendor then withVendor = withVendor + 1 end end
         Say("housing catalog: %s, %d decor, %d naming a vendor.", state, n, withVendor)
         if state ~= "loading" then D2.LoadCatalog(); Say("reading it again...") end
+    elseif cmd == "shop" or cmd == "shopping" then
+        local sub = arg or ""
+        if not Hood.Shop then Say("the shopping list needs the housing catalog, which isn't available here.")
+        elseif sub == "clear" then Hood.Shop.Clear(); Say("shopping list cleared.")
+        else Hood.Shop.Toggle() end
+    elseif cmd == "pins" then
+        local sub = arg or ""
+        local mode = (sub == "tomtom" and "tomtom") or ((sub == "map" or sub == "blizzard") and "map")
+            or (sub == "auto" and "auto") or nil
+        if not Hood.Shop then return end
+        if mode then Hood.Shop.SetPinMode(mode)
+        else Say("/sqhood pins auto | tomtom | map (now: %s)", Hood.Shop.PinModeName()) end
     elseif cmd == "notes" or cmd == "changelog" then
         if Hood.ShowReleaseNotes then Hood.ShowReleaseNotes() end
     elseif cmd == "welcome" then

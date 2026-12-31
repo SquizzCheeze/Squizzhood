@@ -328,6 +328,13 @@ local function DecorMenu(owner, d)
         root:CreateButton(d.wish and "Remove From Wishlist" or "Add To Wishlist", function()
             Hood.Decor.ToggleWish(d.decorID)
         end)
+        if Hood.Shop then
+            if Hood.Shop.IsListed(d.decorID) then
+                root:CreateButton("Remove From Shopping List", function() Hood.Shop.Remove(d.decorID) end)
+            else
+                root:CreateButton("Add To Shopping List", function() Hood.Shop.Add(d.decorID, 1) end)
+            end
+        end
         if Hood.LinkInChat then root:CreateButton("Link in Chat", function() Hood.LinkInChat(d) end) end
         -- Correct the always-there guess, per vendor (Decor.IsPermanent).
         local db = Hood.DB()
@@ -738,6 +745,16 @@ local function DrawDecorDetail(dd)
     p.wish.text:SetText(dd.wish and "On your wishlist" or "Add to wishlist")
     p.wish.text:SetTextColor(wc[1], wc[2], wc[3])
     BorderColor(p.wish, dd.wish and COL.accent or COL.border)
+    -- Shopping list: one button to add, then - [n to buy] + once listed.
+    local Shop = Hood.Shop
+    local listed = Shop and Shop.IsListed(dd.decorID)
+    p.shopAdd:SetShown(Shop ~= nil and not listed)
+    p.shopMinus:SetShown(listed or false)
+    p.shopPlus:SetShown(listed or false)
+    p.shopCount:SetShown(listed or false)
+    if listed then
+        p.shopCount.text:SetText(Shop.Remaining(dd.decorID) .. " to buy")
+    end
     p:Show()
     -- Visit the first neighbourhood running it.
     SetVisit(first and { guid = first.guid, keys = { first.key }, public = first.public } or nil)
@@ -1122,7 +1139,7 @@ local function BuildDetail()
     p.runText:SetWidth(280)
     p.icon = IconSlot(p, 150)
     p.icon:SetPoint("TOPLEFT", colR, "TOPLEFT", 50, 4)
-    p.wish = DarkButton(p, nil, 150, 34)
+    p.wish = DarkButton(p, nil, 150, 30)
     p.wish:SetPoint("TOPLEFT", p.icon, "BOTTOMLEFT", 0, -10)
     Border(p.wish, COL.border)
     p.wish.text = Text(p.wish, "bold", 15, COL.text, "CENTER")
@@ -1131,6 +1148,52 @@ local function BuildDetail()
         local entry = SelectedEntry()
         if entry and entry.decorID then Hood.Decor.ToggleWish(entry.decorID) end
     end)
+    -- The shopping list (Shopping.lua). Shift-click + or - for five.
+    local function SelectedDecor()
+        local entry = SelectedEntry()
+        return entry and entry.decorID
+    end
+    p.shopAdd = DarkButton(p, nil, 150, 30)
+    p.shopAdd:SetPoint("TOPLEFT", p.wish, "BOTTOMLEFT", 0, -6)
+    Border(p.shopAdd, COL.border)
+    p.shopAdd.text = Text(p.shopAdd, "bold", 15, COL.text, "CENTER")
+    p.shopAdd.text:SetPoint("CENTER")
+    p.shopAdd.text:SetText("Add to shopping list")
+    p.shopAdd:SetScript("OnClick", function()
+        local id = SelectedDecor()
+        if id and Hood.Shop then Hood.Shop.Add(id, IsShiftKeyDown() and 5 or 1) end
+    end)
+    p.shopMinus = DarkButton(p, "-", 30, 30)
+    p.shopMinus:SetPoint("TOPLEFT", p.wish, "BOTTOMLEFT", 0, -6)
+    Border(p.shopMinus, COL.border)
+    p.shopMinus:SetScript("OnClick", function()
+        local id = SelectedDecor()
+        if id and Hood.Shop then Hood.Shop.Set(id, Hood.Shop.Remaining(id) - (IsShiftKeyDown() and 5 or 1)) end
+    end)
+    p.shopPlus = DarkButton(p, "+", 30, 30)
+    p.shopPlus:SetPoint("TOPRIGHT", p.wish, "BOTTOMRIGHT", 0, -6)
+    Border(p.shopPlus, COL.border)
+    p.shopPlus:SetScript("OnClick", function()
+        local id = SelectedDecor()
+        if id and Hood.Shop then Hood.Shop.Add(id, IsShiftKeyDown() and 5 or 1) end
+    end)
+    p.shopCount = CreateFrame("Frame", nil, p)
+    p.shopCount:SetPoint("TOPLEFT", p.shopMinus, "TOPRIGHT", 4, 0)
+    p.shopCount:SetPoint("BOTTOMRIGHT", p.shopPlus, "BOTTOMLEFT", -4, 0)
+    Fill(p.shopCount, COL.list):SetAllPoints()
+    Border(p.shopCount, COL.accent)
+    p.shopCount.text = Text(p.shopCount, "bold", 15, COL.accent, "CENTER")
+    p.shopCount.text:SetPoint("CENTER")
+    for _, b in ipairs({ p.shopAdd, p.shopMinus, p.shopPlus }) do
+        b:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText("Shopping list")
+            GameTooltip:AddLine("Decor to buy, shown in a small list on screen with who sells it and where. "
+                .. "At that vendor's shop, one click buys it all. Shift-click for five.", 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", GameTooltip_Hide)
+    end
     p:Hide()
 
     d.read = Text(d, "body", 15, COL.mutedOn)
@@ -1472,6 +1535,20 @@ function Hood.ToggleWindow()
     end
     Build()
     frame:SetShown(not frame:IsShown())
+end
+
+--- Open the Decor tab on one decor (the shopping list's "Show in SquizzHood").
+function Hood.ShowDecor(decorID)
+    if InCombatLockdown() then
+        print("|cff33cc99SquizzHood:|r the neighbourhood window opens after combat.")
+        return
+    end
+    Build()
+    UI().tab = "decor"
+    frame:Show()              -- OnShow clears the selection, so select after it
+    frame.searchBox:SetText(Hood.Decor.Name(decorID) or "")
+    selected.decor = decorID
+    Draw()
 end
 
 Hood.OnChange(function() Draw() end)

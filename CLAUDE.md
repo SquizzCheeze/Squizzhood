@@ -32,6 +32,23 @@ checking an API.
   to Squizzumables' Core/Welcome.lua.
 - `NeighbourhoodsExtras.lua`: favourites and alerts, chat links, the friend
   tooltip panel, background scans, the datatext.
+- `Data/VendorData.lua`: GENERATED, do not edit. Every NPC whose stock holds a
+  decor item, with coordinates, from AllTheThings' `.contrib/.db/standard`
+  (MIT; its licence ships beside it and the README credits it).
+  Regenerate: sparse-clone ATT with `.contrib/.db/standard` and
+  `.contrib/.db/shared/lib/Constants`, then
+  `perl .tools/att-vendors.pl <att clone> > Data/VendorData.lua`, and update
+  the commit hash in its header. The extractor resolves ATT's MAP constants
+  and file-local coord tables (`EndeavorVendorCoords`).
+- `Shopping.lua`: the decor shopping list (Kelli's request, 2027-01-01):
+  `SquizzHoodDB.shopping[decorID] = {want, base}`, progress counted from
+  owned + bags against `base`, so manual purchases count. The tracker card,
+  vendor lookup (learned stock > VendorData by itemID > catalog vendor name),
+  waypoints (TomTom or `C_Map.SetUserWaypoint`, `shopUI.pins`), positions
+  measured at a decor vendor's shop (`vendorPos`, beats the data file), and
+  the panel beside MerchantFrame that buys the list with `BuyMerchantItem`
+  in max-stack batches on a 0.3s ticker, after our own confirmation (that
+  call skips Blizzard's cost prompt).
 
 The engine files still use `ns.BH` and `ns.DataTexts`, their names from
 Squizzumables; Core.lua provides small stand-ins.

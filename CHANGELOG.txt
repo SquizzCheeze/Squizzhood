@@ -1,6 +1,22 @@
 SquizzHood - Changelog
 ======================
 
+V1.1
+-----
+
+- Shopping list (Kelli's idea): on the Decor tab, add decor to your shopping
+  list with how many you want (shift-click for five). A small card on screen
+  lists what to buy, grouped by vendor with their zone, and counts down as
+  you buy. Drag it anywhere; right-click it for options.
+- Waypoints: Pin on a vendor sets a TomTom waypoint when TomTom is loaded,
+  otherwise Blizzard's map pin (/sqhood pins to choose). Vendor locations
+  come from the AllTheThings database, and SquizzHood also remembers where a
+  decor vendor stands when you open their shop.
+- At the vendor: a panel beside the shop lists what they sell from your
+  list and the total cost. Buy all buys it in one click, after one
+  confirmation, and only what you can afford.
+- /sqhood shop shows or hides the list.
+
 
 V1.0 (2026-12-31)
 -----

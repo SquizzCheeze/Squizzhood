@@ -280,13 +280,18 @@ end
 local COST_LABELS = { cost = true }
 if type(_G.COSTS_LABEL) == "string" then COST_LABELS[_G.COSTS_LABEL:gsub(":%s*$", ""):lower()] = true end
 
+local ZONE_LABELS = { zone = true }
+if type(_G.ZONE) == "string" then ZONE_LABELS[_G.ZONE:gsub(":%s*$", ""):lower()] = true end
+
 local function CacheEntry(info)
     local lines, vendor = ParseSource(info.sourceText)
-    local cost
+    local cost, zone
     for _, l in ipairs(lines) do
-        if l.label and COST_LABELS[l.label:lower()] and l.value ~= "" then cost = l.value; break end
+        local label = l.label and l.label:lower()
+        if label and not cost and COST_LABELS[label] and l.value ~= "" then cost = l.value end
+        if label and not zone and ZONE_LABELS[label] and l.value ~= "" then zone = Plain(l.value):match("^%s*(.-)%s*$") end
     end
-    return { name = info.name,
+    return { name = info.name, itemID = info.itemID, zone = zone,
         owned = (info.totalNumStored or 0) + (info.totalNumPlaced or 0) + (info.remainingRedeemable or 0),
         sourceText = info.sourceText, lines = lines, vendor = vendor, cost = cost }
 end

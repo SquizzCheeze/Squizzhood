@@ -1,0 +1,973 @@
+-- Shopping.lua
+-- The decor SHOPPING LIST (Kelli's request): "I leave the house knowing I need
+-- something from town, get there and buy the wrong things."
+--
+--   * The list: decor and how many to buy. Progress is counted from what you
+--     own (housing catalog: stored + placed + unredeemed, plus copies still in
+--     your bags) against what you owned when it went on the list, so buying
+--     by hand counts too, and an item leaves the list once you have them all.
+--   * Who sells it, and where: the vendor's stock as learned at their shop
+--     (Decor.lua), else Data/VendorData.lua (AllTheThings' NPCs and
+--     coordinates, matched by itemID), else the catalog's vendor and zone.
+--     A position measured when you open a vendor's shop beats the data file.
+--   * Waypoints: TomTom when it is loaded, else Blizzard's map pin (one at a
+--     time; the setting picks). The housing neighbourhoods may refuse a map
+--     pin, which is said rather than failing quietly.
+--   * The tracker: a small movable card listing what to buy, by vendor, with
+--     the zone (Squizzcap's toast is the model).
+--   * At the shop: a panel beside the merchant window lists what this vendor
+--     sells from your list, the total cost, and buys it all in one click after
+--     one confirmation. BuyMerchantItem skips Blizzard's own "this costs X"
+--     prompt, which is why ours exists. It buys only what you can afford, in
+--     batches no bigger than the item's max stack, a few per second.
+--
+-- Storage, in SquizzHoodDB:
+--   shopping[decorID] = { want = n, base = owned when added (nil until known) }
+--   vendorPos[npcID]  = { uiMapID, x, y }  (percent, measured at the shop)
+--   shopUI = { hidden, point = {p, rp, x, y}, collapsed, pins = auto|tomtom|map, locked }
+
+local addonName, ns = ...
+local Hood = ns.Hood
+if not (Hood and Hood.Available and Hood.Available() and Hood.Decor) then return end
+local Decor = Hood.Decor
+local T = ns.EndeavourTheme
+local COL = T.colors
+local FLAT = T.textures.flat
+local VD = ns.VendorData or { vendors = {}, items = {} }
+
+local Shop = {}
+Hood.Shop = Shop
+
+local PREFIX = "|cff33cc99SquizzHood:|r "
+local function Say(fmt, ...) print(PREFIX .. string.format(fmt, ...)) end
+
+local FOUNDERS_POINT, RAZORWIND_SHORES = 2352, 2351
+local BUY_INTERVAL = 0.3
+
+local function D()
+    local db = Hood.DB()
+    if not db then return nil end
+    db.shopping = db.shopping or {}
+    db.vendorPos = db.vendorPos or {}
+    db.shopUI = db.shopUI or {}
+    return db
+end
+
+-- ============================================================================
+-- The list
+-- ============================================================================
+
+-- What you have of a decor: owned per the catalog plus copies in your bags.
+-- nil when the catalog cannot say yet (early after login).
+local function Have(decorID)
+    local owned, info = Decor.Owned(decorID)
+    if not owned then return nil, info end
+    local bags = 0
+    if info and info.itemID and C_Item and C_Item.GetItemCount then
+        bags = C_Item.GetItemCount(info.itemID, true) or 0
+    end
+    return owned + bags, info
+end
+
+local function ItemOf(decorID)
+    local _, info = Decor.Owned(decorID)
+    if info and info.itemID then return info.itemID end
+    local _, cat = Decor.CatalogState()
+    return cat and cat[decorID] and cat[decorID].itemID
+end
+Shop.ItemOf = ItemOf
+
+--- Still to buy, and the wanted total. 0, nil when not on the list.
+function Shop.Remaining(decorID)
+    local db = D()
+    local e = db and db.shopping[decorID]
+    if not e then return 0, nil end
+    local have = Have(decorID)
+    if not (have and e.base) then return e.want, e.want end
+    if have < e.base then e.base = have end   -- destroyed one: never "bought" by losing it
+    return math.max(0, e.want - (have - e.base)), e.want
+end
+
+function Shop.IsListed(decorID)
+    local db = D()
+    return db and db.shopping[decorID] ~= nil or false
+end
+
+local Refresh   -- forward
+
+--- Change how many to buy. n <= 0 takes it off the list.
+function Shop.Set(decorID, n)
+    local db = D()
+    if not (db and decorID) then return end
+    local e = db.shopping[decorID]
+    if not n or n <= 0 then
+        db.shopping[decorID] = nil
+    else
+        if not e then
+            db.shopping[decorID] = { base = Have(decorID), want = n }
+            db.shopUI.hidden = nil   -- adding something brings the tracker back
+        else
+            -- want counts from base: with 2 of 5 bought (3 left), "3 more" sets
+            -- n = 6 and want becomes 5 - 3 + 6 = 8.
+            local left = Shop.Remaining(decorID)
+            e.want = e.want - left + n
+        end
+    end
+    Hood.Changed()
+end
+
+--- Add n more (default 1) to what is still to buy.
+function Shop.Add(decorID, n)
+    local left = Shop.Remaining(decorID)
+    Shop.Set(decorID, left + (n or 1))
+end
+
+function Shop.Remove(decorID) Shop.Set(decorID, 0) end
+
+function Shop.Clear()
+    local db = D()
+    if not db then return end
+    wipe(db.shopping)
+    Hood.Changed()
+end
+
+-- Take finished items off the list, with a line in chat.
+local function Settle()
+    local db = D()
+    if not db then return end
+    local done = {}
+    for decorID, e in pairs(db.shopping) do
+        local have = Have(decorID)
+        if have and not e.base then e.base = have end
+        if have and e.base and Shop.Remaining(decorID) == 0 then done[#done + 1] = decorID end
+    end
+    for _, decorID in ipairs(done) do
+        local e = db.shopping[decorID]
+        db.shopping[decorID] = nil
+        Say("shopping list: got %s%s.", e.want > 1 and (e.want .. " x ") or "", Decor.Name(decorID))
+    end
+    if #done > 0 then
+        PlaySound(SOUNDKIT.UI_70_ARTIFACT_FORGE_TRAIT_GOLDTRAIT or SOUNDKIT.TELL_MESSAGE)
+        Hood.Changed()
+    end
+end
+
+-- ============================================================================
+-- Vendors and positions
+-- ============================================================================
+
+local function MapName(mapID)
+    local info = mapID and C_Map.GetMapInfo(mapID)
+    return info and info.name
+end
+
+local nameIndex
+local function VendorsNamed(name)
+    if not nameIndex then
+        nameIndex = {}
+        for npcID, v in pairs(VD.vendors) do
+            local l = nameIndex[v[1]] or {}
+            nameIndex[v[1]] = l
+            l[#l + 1] = npcID
+        end
+    end
+    return nameIndex[name]
+end
+
+-- The best of several positions: where you are, then your faction's
+-- neighbourhood (endeavour vendors stand in both), then the first.
+local function PickCoord(list)
+    if not list or #list == 0 then return nil end
+    local here = C_Map.GetBestMapForUnit("player")
+    local faction = UnitFactionGroup("player")
+    local pref = faction == "Alliance" and FOUNDERS_POINT or faction == "Horde" and RAZORWIND_SHORES or nil
+    for _, c in ipairs(list) do if c[1] == here then return c end end
+    for _, c in ipairs(list) do if c[1] == pref then return c end end
+    return list[1]
+end
+
+local function CoordsOf(db, npcID)
+    if not npcID then return nil end
+    if db.vendorPos[npcID] then return { db.vendorPos[npcID] } end
+    local v = VD.vendors[npcID]
+    if not v or #v < 2 then return nil end
+    local out = {}
+    for i = 2, #v do out[#out + 1] = v[i] end
+    return out
+end
+
+--- Everyone known to sell a decor, best first. Each:
+---   { npcID, name, cost, coord = {map, x, y}, zone, during, learned }
+function Shop.VendorsFor(decorID)
+    local db = D()
+    if not db then return {} end
+    local out, seen = {}, {}
+    local _, cat = Decor.CatalogState()
+    local c = cat and cat[decorID]
+    local function Add(npcID, name, cost, learned)
+        if npcID then
+            if seen[npcID] then return end
+            seen[npcID] = true
+        end
+        local coord = PickCoord(CoordsOf(db, npcID))
+        out[#out + 1] = { npcID = npcID, name = name or "Vendor", cost = cost, coord = coord,
+            zone = coord and MapName(coord[1]), learned = learned,
+            during = name and Decor.KNOWN_VENDORS[name] }
+    end
+    for npcID, v in pairs(db.vendors or {}) do
+        for _, it in pairs(v.items or {}) do
+            if it.decorID == decorID then Add(npcID, v.name, it.cost, true) end
+        end
+    end
+    local itemID = ItemOf(decorID)
+    for _, npcID in ipairs(itemID and VD.items[itemID] or {}) do
+        local v = VD.vendors[npcID]
+        Add(npcID, v and v[1])
+    end
+    if #out == 0 and c and c.vendor then
+        for _, npcID in ipairs(VendorsNamed(c.vendor) or {}) do Add(npcID, c.vendor) end
+        if #out == 0 then Add(nil, c.vendor) end
+    end
+    for _, o in ipairs(out) do
+        o.cost = o.cost or (c and c.cost)
+        o.zone = o.zone or (c and c.zone)
+    end
+    -- With a position first, then always-there before endeavour-only, then
+    -- the ones you have seen.
+    table.sort(out, function(a, b)
+        if (a.coord ~= nil) ~= (b.coord ~= nil) then return a.coord ~= nil end
+        if (a.during == nil) ~= (b.during == nil) then return a.during == nil end
+        if (a.learned or false) ~= (b.learned or false) then return a.learned or false end
+        return (a.name or "") < (b.name or "")
+    end)
+    return out
+end
+
+local function NpcID(unit)
+    local guid = UnitGUID(unit)
+    if not guid or (canaccessvalue and not canaccessvalue(guid)) then return nil end
+    local kind, _, _, _, _, id = strsplit("-", guid)
+    if kind ~= "Creature" and kind ~= "Vehicle" then return nil end
+    return tonumber(id)
+end
+
+local function IsDecorItem(itemID)
+    if not (itemID and C_HousingCatalog and C_HousingCatalog.GetCatalogEntryInfoByItem) then return false end
+    local ok, info = pcall(C_HousingCatalog.GetCatalogEntryInfoByItem, itemID)
+    return ok and info and info.recordID and true or false
+end
+
+-- At a shop: remember where this decor vendor stands.
+local function LearnPosition()
+    local db = D()
+    local id = NpcID("npc")
+    if not (db and id) then return end
+    local decor = VD.vendors[id] ~= nil
+    if not decor then
+        for i = 1, GetMerchantNumItems() or 0 do
+            if IsDecorItem(GetMerchantItemID(i)) then decor = true; break end
+        end
+    end
+    if not decor then return end
+    local map = C_Map.GetBestMapForUnit("player")
+    if not map then return end
+    local ok, pos = pcall(C_Map.GetPlayerMapPosition, map, "player")
+    if not (ok and pos) then return end
+    local x, y = pos:GetXY()
+    if not (x and y) or (canaccessvalue and not (canaccessvalue(x) and canaccessvalue(y))) then return end
+    if x <= 0 and y <= 0 then return end
+    db.vendorPos[id] = { map, math.floor(x * 1000 + 0.5) / 10, math.floor(y * 1000 + 0.5) / 10 }
+end
+
+-- ============================================================================
+-- Waypoints
+-- ============================================================================
+
+local function PinMode()
+    local db = D()
+    return db and db.shopUI.pins or "auto"
+end
+
+local function HasTomTom() return _G.TomTom and _G.TomTom.AddWaypoint and true or false end
+
+function Shop.PinModeName()
+    local m = PinMode()
+    if m == "map" or (m == "auto" and not HasTomTom()) then return "map pin" end
+    return "TomTom"
+end
+
+function Shop.SetPinMode(mode)
+    local db = D()
+    if not db then return end
+    db.shopUI.pins = mode
+    Say("waypoints: %s.", mode == "auto" and "TomTom when loaded, else the map pin"
+        or mode == "tomtom" and "TomTom" or "Blizzard's map pin")
+end
+
+--- Pin a vendor from Shop.VendorsFor. quiet: no chat line on success.
+function Shop.Pin(v, quiet)
+    if not v then return false end
+    local c = v.coord
+    if not c then
+        Say("no position for %s yet%s. Open their shop once and SquizzHood remembers where they stand.",
+            v.name or "that vendor", v.zone and (" (" .. v.zone .. ")") or "")
+        return false
+    end
+    local zone = v.zone or MapName(c[1]) or "?"
+    local title = (v.name or "Vendor") .. " (SquizzHood)"
+    local mode = PinMode()
+    if mode ~= "map" and HasTomTom() then
+        _G.TomTom:AddWaypoint(c[1], c[2] / 100, c[3] / 100, { title = title, from = "SquizzHood",
+            persistent = false, minimap = true, world = true, crazy = true })
+        if not quiet then Say("TomTom: %s, %s %.1f, %.1f.", v.name or "vendor", zone, c[2], c[3]) end
+        return true
+    end
+    if mode == "tomtom" and not quiet then Say("TomTom isn't loaded, so it's Blizzard's map pin.") end
+    if C_Map.CanSetUserWaypointOnMap and C_Map.CanSetUserWaypointOnMap(c[1]) then
+        C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(c[1], c[2] / 100, c[3] / 100))
+        if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then C_SuperTrack.SetSuperTrackedUserWaypoint(true) end
+        if not quiet then Say("map pin: %s, %s %.1f, %.1f.", v.name or "vendor", zone, c[2], c[3]) end
+        return true
+    end
+    Say("%s can't hold a map pin. %s is at %.1f, %.1f there.", zone, v.name or "The vendor", c[2], c[3])
+    return false
+end
+
+-- ============================================================================
+-- The tracker
+-- ============================================================================
+
+local tracker
+
+local function Fill(parent, c, layer, sub, a)
+    local t = parent:CreateTexture(nil, layer or "BACKGROUND", nil, sub)
+    t:SetTexture(FLAT)
+    t:SetVertexColor(c[1], c[2], c[3], a or 1)
+    return t
+end
+
+local function Text(parent, style, size, c, justify)
+    local fs = parent:CreateFontString(nil, "OVERLAY")
+    fs:SetFontObject(T:Font(style, size))
+    c = c or COL.text
+    fs:SetTextColor(c[1], c[2], c[3])
+    fs:SetJustifyH(justify or "LEFT")
+    fs:SetWordWrap(false)
+    return fs
+end
+
+local function Border(f, c)
+    for _, spec in ipairs({ { "TOPLEFT", "TOPRIGHT", true }, { "BOTTOMLEFT", "BOTTOMRIGHT", true },
+                            { "TOPLEFT", "BOTTOMLEFT", false }, { "TOPRIGHT", "BOTTOMRIGHT", false } }) do
+        local t = Fill(f, c, "BORDER")
+        t:SetPoint(spec[1])
+        t:SetPoint(spec[2])
+        if spec[3] then t:SetHeight(1) else t:SetWidth(1) end
+    end
+end
+
+local function SmallButton(parent, label, w, h, primary)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(w, h)
+    b.bg = Fill(b, primary and COL.accent or COL.list)
+    b.bg:SetAllPoints()
+    Fill(b, COL.text, "HIGHLIGHT", nil, primary and 0.18 or 0.1):SetAllPoints()
+    if not primary then Border(b, COL.border) end
+    b.text = Text(b, "bold", 13, primary and COL.onAccent or COL.text, "CENTER")
+    b.text:SetPoint("CENTER")
+    b.text:SetText(label)
+    return b
+end
+
+local TRACK_W = 280
+local ROW_H = 18
+
+-- The list grouped by each item's best vendor, in vendor-name order.
+local function Groups()
+    local db = D()
+    local groups, byKey = {}, {}
+    for decorID in pairs(db and db.shopping or {}) do
+        local left = Shop.Remaining(decorID)
+        if left > 0 then
+            local vendors = Shop.VendorsFor(decorID)
+            local v = vendors[1]
+            local key = v and (v.npcID or v.name) or "?"
+            local g = byKey[key]
+            if not g then
+                g = { vendor = v, items = {} }
+                byKey[key] = g
+                groups[#groups + 1] = g
+            end
+            g.items[#g.items + 1] = { decorID = decorID, left = left, name = Decor.Name(decorID),
+                itemID = ItemOf(decorID), vendors = vendors }
+        end
+    end
+    for _, g in ipairs(groups) do
+        table.sort(g.items, function(a, b) return a.name < b.name end)
+    end
+    table.sort(groups, function(a, b)
+        local av, bv = a.vendor, b.vendor
+        if (av == nil) ~= (bv == nil) then return av ~= nil end
+        return (av and av.name or "") < (bv and bv.name or "")
+    end)
+    return groups
+end
+
+local function SavePoint(f)
+    local db = D()
+    if not db then return end
+    local p, _, rp, x, y = f:GetPoint(1)
+    db.shopUI.point = { p, rp, x, y }
+end
+
+local function ItemMenu(owner, it)
+    if not (MenuUtil and MenuUtil.CreateContextMenu) then return end
+    MenuUtil.CreateContextMenu(owner, function(_, root)
+        root:CreateTitle(it.name)
+        root:CreateButton("One More", function() Shop.Add(it.decorID, 1) end)
+        root:CreateButton("Five More", function() Shop.Add(it.decorID, 5) end)
+        if it.left > 1 then root:CreateButton("One Fewer", function() Shop.Set(it.decorID, it.left - 1) end) end
+        root:CreateButton("Remove", function() Shop.Remove(it.decorID) end)
+        if #it.vendors > 1 then
+            root:CreateDivider()
+            root:CreateTitle("Also sold by")
+            for i = 2, math.min(#it.vendors, 6) do
+                local v = it.vendors[i]
+                root:CreateButton((v.name or "?") .. (v.zone and (", " .. v.zone) or ""), function() Shop.Pin(v) end)
+            end
+        end
+        if Hood.ShowDecor then
+            root:CreateDivider()
+            root:CreateButton("Show in SquizzHood", function() Hood.ShowDecor(it.decorID) end)
+        end
+    end)
+end
+
+local function HeaderMenu(owner)
+    if not (MenuUtil and MenuUtil.CreateContextMenu) then return end
+    local db = D()
+    MenuUtil.CreateContextMenu(owner, function(_, root)
+        root:CreateTitle("Shopping list")
+        root:CreateTitle("Waypoints")
+        local function IsMode(m) return PinMode() == m end
+        root:CreateRadio("TomTom If Loaded, Else Map Pin", IsMode, function() Shop.SetPinMode("auto") end, "auto")
+        root:CreateRadio("TomTom", IsMode, function() Shop.SetPinMode("tomtom") end, "tomtom")
+        root:CreateRadio("Blizzard Map Pin", IsMode, function() Shop.SetPinMode("map") end, "map")
+        root:CreateDivider()
+        root:CreateCheckbox("Lock Position", function() return db.shopUI.locked end,
+            function() db.shopUI.locked = not db.shopUI.locked end)
+        root:CreateButton("Clear The List", function() Shop.Clear() end)
+        root:CreateButton("Hide (/sqhood shop)", function() Shop.SetShown(false) end)
+    end)
+end
+
+local function BuildTracker()
+    local f = CreateFrame("Frame", "SquizzHoodShoppingList", UIParent)
+    tracker = f
+    f:SetSize(TRACK_W, 60)
+    f:SetFrameStrata("MEDIUM")
+    f:SetClampedToScreen(true)
+    f:SetMovable(true)
+    local db = D()
+    local pt = db and db.shopUI.point
+    if pt then f:SetPoint(pt[1], UIParent, pt[2], pt[3], pt[4])
+    else f:SetPoint("RIGHT", UIParent, "RIGHT", -260, 120) end
+    Fill(f, COL.detail, "BACKGROUND", nil, 0.94):SetAllPoints()
+    Border(f, COL.border)
+    local strip = Fill(f, COL.accent, "ARTWORK")
+    strip:SetPoint("TOPLEFT", 1, -1)
+    strip:SetPoint("BOTTOMLEFT", 1, 1)
+    strip:SetWidth(3)
+
+    local head = CreateFrame("Button", nil, f)
+    head:SetPoint("TOPLEFT")
+    head:SetPoint("TOPRIGHT")
+    head:SetHeight(32)
+    head:RegisterForDrag("LeftButton")
+    head:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    head:SetScript("OnDragStart", function() if not D().shopUI.locked then f:StartMoving() end end)
+    head:SetScript("OnDragStop", function() f:StopMovingOrSizing(); SavePoint(f) end)
+    head:SetScript("OnClick", function(self, button)
+        if button == "RightButton" then HeaderMenu(self)
+        else
+            local u = D().shopUI
+            u.collapsed = not u.collapsed
+            Refresh()
+        end
+    end)
+    head:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:SetText("Shopping list")
+        GameTooltip:AddLine("Click to fold, drag to move, right-click for waypoints and more.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    head:SetScript("OnLeave", GameTooltip_Hide)
+    f.title = Text(head, "heading", 18)
+    f.title:SetPoint("LEFT", 14, 0)
+    f.title:SetText("Shopping list")
+    f.count = Text(head, "body", 13, COL.mutedOn)
+    f.count:SetPoint("LEFT", f.title, "RIGHT", 8, -1)
+    local close = CreateFrame("Button", nil, head)
+    close:SetSize(16, 16)
+    close:SetPoint("RIGHT", -8, 0)
+    close.icon = close:CreateTexture(nil, "ARTWORK")
+    close.icon:SetAllPoints()
+    close.icon:SetTexture(T.textures.close)
+    close.icon:SetVertexColor(COL.mutedOn[1], COL.mutedOn[2], COL.mutedOn[3])
+    close:SetScript("OnClick", function() Shop.SetShown(false) end)
+    f.chev = head:CreateTexture(nil, "ARTWORK")
+    f.chev:SetSize(12, 12)
+    f.chev:SetPoint("RIGHT", close, "LEFT", -8, 0)
+    f.chev:SetTexture(T.textures.chevron)
+    f.chev:SetVertexColor(COL.mutedOn[1], COL.mutedOn[2], COL.mutedOn[3])
+
+    f.body = CreateFrame("Frame", nil, f)
+    f.body:SetPoint("TOPLEFT", 0, -32)
+    f.body:SetPoint("TOPRIGHT", 0, -32)
+    f.body:SetHeight(1)
+    f.vrows, f.irows = {}, {}
+
+    f.pinAll = SmallButton(f, "Pin all vendors", 120, 22)
+    f.pinAll:SetScript("OnClick", function()
+        local n = 0
+        for _, g in ipairs(Groups()) do if g.vendor and Shop.Pin(g.vendor, true) then n = n + 1 end end
+        Say("pinned %d vendor%s in TomTom.", n, n == 1 and "" or "s")
+    end)
+    return f
+end
+
+local function VendorRow(i)
+    local f = tracker
+    local r = f.vrows[i]
+    if r then return r end
+    r = CreateFrame("Button", nil, f.body)
+    r:SetHeight(36)
+    r:RegisterForClicks("LeftButtonUp")
+    r.name = Text(r, "bold", 14, COL.accent)
+    r.name:SetPoint("TOPLEFT", 14, -2)
+    r.name:SetPoint("RIGHT", -44, 0)
+    r.zone = Text(r, "body", 12, COL.mutedOn)
+    r.zone:SetPoint("TOPLEFT", r.name, "BOTTOMLEFT", 0, -2)
+    r.zone:SetPoint("RIGHT", -44, 0)
+    ---@type table|nil
+    r.vendor = nil
+    r.pin = SmallButton(r, "Pin", 36, 20)
+    r.pin:SetPoint("TOPRIGHT", -8, -4)
+    r.pin:SetScript("OnClick", function() Shop.Pin(r.vendor) end)
+    r.pin:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        local v = r.vendor
+        GameTooltip:SetText(v and v.coord and ("Waypoint to " .. (v.name or "vendor")) or "No position yet")
+        if v and v.coord then
+            GameTooltip:AddLine(string.format("%s %.1f, %.1f (%s)", v.zone or "?", v.coord[2], v.coord[3],
+                Shop.PinModeName()), 1, 1, 1)
+        else
+            GameTooltip:AddLine("Open their shop once and SquizzHood remembers where they stand.", 1, 1, 1, true)
+        end
+        GameTooltip:Show()
+    end)
+    r.pin:SetScript("OnLeave", GameTooltip_Hide)
+    f.vrows[i] = r
+    return r
+end
+
+local function ItemRow(i)
+    local f = tracker
+    local r = f.irows[i]
+    if r then return r end
+    r = CreateFrame("Button", nil, f.body)
+    r:SetHeight(ROW_H)
+    r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    Fill(r, COL.text, "HIGHLIGHT", nil, 0.06):SetAllPoints()
+    r.icon = r:CreateTexture(nil, "ARTWORK")
+    r.icon:SetSize(14, 14)
+    r.icon:SetPoint("LEFT", 22, 0)
+    r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    r.qty = Text(r, "bold", 13, COL.text, "RIGHT")
+    r.qty:SetPoint("LEFT", r.icon, "RIGHT", 4, 0)
+    r.qty:SetWidth(26)
+    ---@type table|nil
+    r.item = nil
+    r.name = Text(r, "body", 13, COL.text)
+    r.name:SetPoint("LEFT", r.qty, "RIGHT", 6, 0)
+    r.name:SetPoint("RIGHT", -8, 0)
+    r:SetScript("OnClick", function(self) ItemMenu(self, self.item) end)
+    r:SetScript("OnEnter", function(self)
+        local it = self.item
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        if it.itemID then GameTooltip:SetItemByID(it.itemID) else GameTooltip:SetText(it.name) end
+        local v = it.vendors[1]
+        if v and v.cost and v.cost ~= "" then GameTooltip:AddLine("Cost: " .. Decor.NameCurrencies(v.cost), 1, 1, 1) end
+        GameTooltip:AddLine(string.format("%d still to buy. Click for more options.", it.left), 0.7, 0.82, 0.79)
+        GameTooltip:Show()
+    end)
+    r:SetScript("OnLeave", GameTooltip_Hide)
+    f.irows[i] = r
+    return r
+end
+
+local function DrawTracker()
+    local db = D()
+    if not db then return end
+    local groups = Groups()
+    local total = 0
+    for _, g in ipairs(groups) do for _, it in ipairs(g.items) do total = total + it.left end end
+    if #groups == 0 or db.shopUI.hidden then
+        if tracker then tracker:Hide() end
+        return
+    end
+    local f = tracker or BuildTracker()
+    f.count:SetText(string.format("%d item%s", total, total == 1 and "" or "s"))
+    local collapsed = db.shopUI.collapsed
+    f.chev:SetRotation(collapsed and 0 or -math.pi / 2)
+    for _, r in ipairs(f.vrows) do r:Hide() end
+    for _, r in ipairs(f.irows) do r:Hide() end
+    f.pinAll:Hide()
+    if collapsed then
+        f.body:Hide()
+        f:SetHeight(32)
+        f:Show()
+        return
+    end
+    f.body:Show()
+    local y, vi, ii, pinnable = 4, 0, 0, 0
+    for _, g in ipairs(groups) do
+        vi = vi + 1
+        local r = VendorRow(vi)
+        local v = g.vendor
+        r.vendor = v
+        r:ClearAllPoints()
+        r:SetPoint("TOPLEFT", f.body, "TOPLEFT", 0, -y)
+        r:SetPoint("RIGHT", f.body, "RIGHT")
+        r.name:SetText(v and v.name or "Seller not known")
+        local where = v and v.zone or "Zone not known"
+        if v and v.during then where = where .. "  \194\183  during " .. v.during end
+        r.zone:SetText(where)
+        r.pin:SetShown(v ~= nil)
+        if v and v.coord then
+            r.pin:SetAlpha(1)
+            pinnable = pinnable + 1
+        else
+            r.pin:SetAlpha(0.45)
+        end
+        r:Show()
+        y = y + 38
+        for _, it in ipairs(g.items) do
+            ii = ii + 1
+            local ir = ItemRow(ii)
+            ir.item = it
+            ir:ClearAllPoints()
+            ir:SetPoint("TOPLEFT", f.body, "TOPLEFT", 0, -y)
+            ir:SetPoint("RIGHT", f.body, "RIGHT")
+            local icon = it.itemID and C_Item.GetItemIconByID and C_Item.GetItemIconByID(it.itemID)
+            ir.icon:SetTexture(icon or 134400)
+            ir.qty:SetText(it.left .. "x")
+            ir.name:SetText(it.name)
+            ir:Show()
+            y = y + ROW_H
+        end
+        y = y + 6
+    end
+    if pinnable > 1 and PinMode() ~= "map" and HasTomTom() then
+        f.pinAll:ClearAllPoints()
+        f.pinAll:SetPoint("TOPLEFT", f.body, "TOPLEFT", 14, -y)
+        f.pinAll:Show()
+        y = y + 30
+    end
+    f.body:SetHeight(y)
+    f:SetHeight(32 + y + 4)
+    f:Show()
+end
+
+function Shop.SetShown(on)
+    local db = D()
+    if not db then return end
+    db.shopUI.hidden = not on or nil
+    if not on then Say("shopping list hidden. /sqhood shop shows it again.") end
+    Refresh()
+end
+
+function Shop.Toggle()
+    local db = D()
+    if not db then return end
+    if not next(db.shopping) then
+        Say("your shopping list is empty. Add decor from the Decor tab (/sqhood).")
+        return
+    end
+    Shop.SetShown(db.shopUI.hidden and true or false)
+end
+
+-- ============================================================================
+-- At the vendor
+-- ============================================================================
+
+local panel
+local buying        -- { queue = {...}, ticker } while a purchase runs
+
+local function MerchantMatches()
+    local db = D()
+    if not db or not next(db.shopping) then return {} end
+    local byItem = {}
+    for decorID in pairs(db.shopping) do
+        local itemID = ItemOf(decorID)
+        if itemID then byItem[itemID] = decorID end
+    end
+    local out = {}
+    for i = 1, GetMerchantNumItems() or 0 do
+        local itemID = GetMerchantItemID(i)
+        local decorID = itemID and byItem[itemID]
+        if decorID then
+            local left = Shop.Remaining(decorID)
+            if left > 0 then
+                local info = C_MerchantFrame.GetItemInfo(i)
+                out[#out + 1] = { index = i, itemID = itemID, decorID = decorID, left = left, info = info,
+                    name = Decor.Name(decorID, info and info.name) }
+            end
+        end
+    end
+    return out
+end
+
+-- What one of merchant item i costs, as a list of { key, amount, tex, name, link, money }.
+local function UnitCost(i, info)
+    local per = math.max(1, info and info.stackCount or 1)
+    local costs = {}
+    if info and info.price and info.price > 0 then
+        costs[#costs + 1] = { key = "gold", amount = info.price / per, money = true }
+    end
+    for j = 1, GetMerchantItemCostInfo(i) or 0 do
+        local tex, value, link, currencyName = GetMerchantItemCostItem(i, j)
+        if value and value > 0 then
+            local name = currencyName or (type(link) == "string" and link:match("|h%[(.-)%]|h"))
+            costs[#costs + 1] = { key = link or name or tostring(tex), amount = value / per, tex = tex,
+                name = name, link = link, currency = currencyName ~= nil }
+        end
+    end
+    return costs
+end
+
+local function Holding(c)
+    if c.money then return GetMoney() end
+    if c.currency and c.link and C_CurrencyInfo.GetCurrencyInfoFromLink then
+        local info = C_CurrencyInfo.GetCurrencyInfoFromLink(c.link)
+        return info and info.quantity or 0
+    end
+    if c.link then return C_Item.GetItemCount(c.link, false, false, true) or 0 end
+    return 0
+end
+
+local function CostString(c, amount)
+    if c.money then return GetMoneyString(math.floor(amount + 0.5), true) end
+    return string.format("%s |T%s:0|t %s", BreakUpLargeNumbers(math.ceil(amount)), tostring(c.tex or 134400), c.name or "")
+end
+
+-- Plan a purchase: how many of each we can afford, what it costs, what's short.
+local function Plan(matches)
+    local budget, plan, total, short = {}, {}, {}, {}
+    for _, m in ipairs(matches) do
+        local costs = UnitCost(m.index, m.info)
+        local can = m.left
+        local avail = m.info and m.info.numAvailable
+        if avail and avail >= 0 then can = math.min(can, avail) end
+        if m.info and m.info.isPurchasable == false then can = 0 end
+        for _, c in ipairs(costs) do
+            if budget[c.key] == nil then budget[c.key] = Holding(c) end
+            if c.amount > 0 then can = math.min(can, math.floor(budget[c.key] / c.amount + 1e-6)) end
+        end
+        can = math.max(0, can)
+        for _, c in ipairs(costs) do
+            budget[c.key] = budget[c.key] - c.amount * can
+            local t = total[c.key] or { c = c, amount = 0 }
+            total[c.key] = t
+            t.amount = t.amount + c.amount * can
+        end
+        if can > 0 then plan[#plan + 1] = { index = m.index, itemID = m.itemID, n = can, name = m.name } end
+        if can < m.left then short[#short + 1] = { name = m.name, missing = m.left - can,
+            locked = m.info and m.info.isPurchasable == false } end
+    end
+    local parts = {}
+    for _, t in pairs(total) do if t.amount > 0 then parts[#parts + 1] = CostString(t.c, t.amount) end end
+    table.sort(parts)
+    return plan, table.concat(parts, ", "), short
+end
+
+local function StopBuying(msg)
+    if buying and buying.ticker then buying.ticker:Cancel() end
+    buying = nil
+    if msg then Say("%s", msg) end
+end
+
+local function StartBuying(plan)
+    local queue = {}
+    for _, p in ipairs(plan) do
+        local stack = math.max(1, GetMerchantItemMaxStack(p.index) or 1)
+        local left = p.n
+        while left > 0 do
+            local n = math.min(left, stack)
+            queue[#queue + 1] = { index = p.index, itemID = p.itemID, n = n }
+            left = left - n
+        end
+    end
+    if #queue == 0 then return end
+    buying = { queue = queue, bought = 0 }
+    local function Step()
+        local q = buying and table.remove(buying.queue, 1)
+        if not q then StopBuying(); return end
+        if not (MerchantFrame and MerchantFrame:IsShown()) or GetMerchantItemID(q.index) ~= q.itemID then
+            StopBuying("stopped buying: the shop closed or changed.")
+            return
+        end
+        BuyMerchantItem(q.index, q.n)
+        buying.bought = buying.bought + q.n
+        if #buying.queue == 0 then
+            Say("bought %d item%s from your shopping list.", buying.bought, buying.bought == 1 and "" or "s")
+            StopBuying()
+        end
+    end
+    Step()   -- the first batch on the click itself
+    if buying then buying.ticker = C_Timer.NewTicker(BUY_INTERVAL, Step) end
+end
+
+StaticPopupDialogs["SQUIZZHOOD_BUY_LIST"] = {
+    text = "Buy %s from your shopping list for %s?",
+    button1 = YES,
+    button2 = NO,
+    OnAccept = function(_, data) if data then StartBuying(data) end end,
+    timeout = 0,
+    whileDead = false,
+    hideOnEscape = true,
+    preferredIndex = 3,
+}
+
+local function BuildPanel()
+    local p = CreateFrame("Frame", "SquizzHoodMerchantList", MerchantFrame)
+    panel = p
+    p:SetWidth(250)
+    p:SetPoint("TOPLEFT", MerchantFrame, "TOPRIGHT", 6, -20)
+    p:SetFrameStrata(MerchantFrame:GetFrameStrata())
+    Fill(p, COL.detail, "BACKGROUND", nil, 0.96):SetAllPoints()
+    Border(p, COL.border)
+    p.title = Text(p, "heading", 18)
+    p.title:SetPoint("TOPLEFT", 12, -10)
+    p.title:SetText("Shopping list")
+    p.sub = Text(p, "body", 12, COL.mutedOn)
+    p.sub:SetPoint("TOPLEFT", p.title, "BOTTOMLEFT", 0, -2)
+    p.sub:SetText("What this vendor sells from your list")
+    p.lines = Text(p, "body", 13, COL.text)
+    p.lines:SetPoint("TOPLEFT", p.sub, "BOTTOMLEFT", 0, -10)
+    p.lines:SetWidth(226)
+    p.lines:SetWordWrap(true)
+    p.lines:SetSpacing(3)
+    p.lines:SetJustifyV("TOP")
+    p.cost = Text(p, "body", 13, COL.mutedOn)
+    p.cost:SetPoint("TOPLEFT", p.lines, "BOTTOMLEFT", 0, -10)
+    p.cost:SetWidth(226)
+    p.cost:SetWordWrap(true)
+    p.buy = SmallButton(p, "Buy all", 226, 30, true)
+    p.buy.text:SetFontObject(T:Font("bold", 15))
+    p.buy:SetPoint("TOPLEFT", p.cost, "BOTTOMLEFT", 0, -10)
+    p.buy:SetScript("OnClick", function()
+        if buying then return end
+        local plan, costText = Plan(MerchantMatches())
+        if #plan == 0 then
+            Say("nothing on your list here that you can afford right now.")
+            return
+        end
+        local n = 0
+        for _, x in ipairs(plan) do n = n + x.n end
+        local what = n == 1 and plan[1].name or string.format("%d items", n)
+        StaticPopup_Show("SQUIZZHOOD_BUY_LIST", what, costText ~= "" and costText or "nothing", plan)
+    end)
+    return p
+end
+
+local function DrawPanel()
+    if not (MerchantFrame and MerchantFrame:IsShown()) then
+        if panel then panel:Hide() end
+        return
+    end
+    -- Not on the buyback tab.
+    if MerchantFrame.selectedTab and MerchantFrame.selectedTab ~= 1 then
+        if panel then panel:Hide() end
+        return
+    end
+    local matches = MerchantMatches()
+    if #matches == 0 then
+        if panel then panel:Hide() end
+        return
+    end
+    local p = panel or BuildPanel()
+    local lines = {}
+    for _, m in ipairs(matches) do lines[#lines + 1] = string.format("|cffffbf47%dx|r %s", m.left, m.name) end
+    p.lines:SetText(table.concat(lines, "\n"))
+    local plan, costText, short = Plan(matches)
+    local n = 0
+    for _, x in ipairs(plan) do n = n + x.n end
+    local cost = n > 0 and ("Cost: " .. costText) or ""
+    if #short > 0 then
+        local s = {}
+        for _, x in ipairs(short) do
+            s[#s + 1] = string.format("%s (%d%s)", x.name, x.missing, x.locked and ", not available to you yet" or " short")
+        end
+        cost = cost .. (cost ~= "" and "\n" or "") .. "|cffff8c7aCan't buy: " .. table.concat(s, ", ") .. "|r"
+    end
+    p.cost:SetText(cost)
+    p.buy.text:SetText(n > 0 and string.format("Buy all (%d)", n) or "Can't afford any")
+    p.buy:SetEnabled(n > 0 and not buying)
+    p.buy:SetAlpha(n > 0 and 1 or 0.5)
+    p:SetHeight(10 + 20 + 16 + 10 + p.lines:GetStringHeight() + 10 + p.cost:GetStringHeight() + 10 + 30 + 12)
+    p:Show()
+end
+
+-- ============================================================================
+-- Refresh and events
+-- ============================================================================
+
+local refreshTimer
+Refresh = function()
+    if refreshTimer then return end
+    refreshTimer = C_Timer.NewTimer(0.2, function()
+        refreshTimer = nil
+        Settle()
+        DrawTracker()
+        DrawPanel()
+    end)
+end
+Shop.Refresh = Refresh
+
+Hood.OnChange(Refresh)
+
+local ev = CreateFrame("Frame")
+ev:RegisterEvent("PLAYER_LOGIN")
+ev:RegisterEvent("MERCHANT_SHOW")
+ev:RegisterEvent("MERCHANT_UPDATE")
+ev:RegisterEvent("MERCHANT_CLOSED")
+ev:RegisterEvent("BAG_UPDATE_DELAYED")
+ev:RegisterEvent("HOUSING_STORAGE_UPDATED")
+ev:RegisterEvent("CURRENCY_DISPLAY_UPDATE")
+ev:RegisterEvent("PLAYER_MONEY")
+ev:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_LOGIN" then
+        -- The catalog answers owned counts a little after login. Its full
+        -- read names the vendor for decor no data file knows (Decor.lua).
+        C_Timer.After(5, Refresh)
+        local db = D()
+        if db and next(db.shopping) then
+            C_Timer.After(16, function()
+                if Decor.CatalogState() ~= "ready" then Decor.LoadCatalog() end
+            end)
+        end
+        if MerchantFrame then
+            hooksecurefunc("MerchantFrame_Update", Refresh)   -- tab switches
+        end
+        return
+    elseif event == "MERCHANT_SHOW" then
+        LearnPosition()
+    elseif event == "MERCHANT_CLOSED" then
+        if buying then StopBuying("stopped buying: the shop closed.") end
+        StaticPopup_Hide("SQUIZZHOOD_BUY_LIST")
+    elseif event == "CURRENCY_DISPLAY_UPDATE" or event == "PLAYER_MONEY" then
+        if not (MerchantFrame and MerchantFrame:IsShown()) then return end
+    end
+    Refresh()
+end)

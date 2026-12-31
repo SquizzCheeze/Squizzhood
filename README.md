@@ -18,6 +18,11 @@ from.
 - **Decor.** Every decor item in the game: where it comes from, what it costs,
   which endeavour vendors sell it, and who is running that endeavour right
   now. Keep a wishlist and get told when something on it is available.
+- **Shopping list.** Put decor on a list with how many you want. A small card
+  on screen shows what to buy, grouped by vendor with their zone, so you
+  buy the right things when you get to town. Pin a vendor with TomTom or
+  Blizzard's map pin. At the vendor's shop, one click (and one confirmation)
+  buys everything on your list that they sell.
 - **Favourites.** Star people or neighbourhoods to keep them at the top, and
   get told when a favourite starts a new endeavour.
 - **Friend tooltips.** Hover a friend in your friends list to see what their
@@ -32,6 +37,8 @@ from.
 
 - `/sqhood` or `/squizzhood`: open the window (also the minimap button and the minimap's addon list)
 - `/sqhood minimap`: show or hide the minimap button
+- `/sqhood shop`: show or hide the shopping list (`/sqhood shop clear` empties it)
+- `/sqhood pins auto | tomtom | map`: where vendor waypoints go
 - `/sqhood notes`: what changed in this version
 - `/sqhood help`: every command
 
@@ -49,3 +56,8 @@ from.
 Fonts: Marcellus (Astigmatic) and Endeavour Sans (a modified Alegreya Sans by
 The Alegreya Sans Project Authors / Huerta Tipográfica), both under the SIL
 Open Font License. The licences are included in the addon's `Media` folder.
+
+Vendor locations: from the AllTheThings database (MIT licence, included as
+`Data/LICENSE-AllTheThings.txt`).
+
+The shopping list was Kelli's idea.
