@@ -50,6 +50,13 @@ checking an API.
   last-login snapshot, `SquizzHoodDB.chars[guid]`). The game shows addons no
   other character's gold or character-only currencies; that is why the
   snapshot exists.
+- `ShoppingReps.lua`: reputation/renown requirements, read from the game's
+  own tooltip lines (`UsageRequirement`): the merchant tooltip at the shop
+  (kept in `SquizzHoodDB.itemReqs`, `false` = none), else the item tooltip.
+  Faction name matched against every faction name, scale from the faction
+  kind (renown / friendship rank / standing). Alts' standings snapshot to
+  `chars[guid].rep[factionID]`; warband reputations count for everyone. No
+  data file: ATT's minReputation is sparse and mixes the three scales.
 - `Shopping.lua`: the decor shopping list (Kelli's request, 2027-01-01):
   `SquizzHoodDB.shopping[decorID] = {want, base}`, progress counted from
   owned + bags against `base`, so manual purchases count. The tracker card,

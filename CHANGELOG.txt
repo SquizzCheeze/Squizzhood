@@ -21,6 +21,9 @@ V1.1
   your warband bank's gold, and which of your other characters have enough.
   It also says who could pay for the whole list on their own. Other
   characters' gold and own currencies are noted each time they log in.
+- Reputation: an item that needs a reputation or renown you don't have says
+  so under its name, and whether one of your alts has it. Hover it for each
+  character's standing. "Could buy all of it" counts reputation too.
 - The list is the same on every character, and shows as soon as you log in.
 - /sqhood shop shows or hides the list.
 

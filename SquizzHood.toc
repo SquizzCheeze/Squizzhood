@@ -33,6 +33,7 @@ NeighbourhoodsWindow.lua
 NeighbourhoodsExtras.lua
 Data\VendorData.lua
 ShoppingFunds.lua
+ShoppingReps.lua
 Shopping.lua
 MinimapButton.lua
 Welcome.lua

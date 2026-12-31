@@ -270,6 +270,7 @@ local function LearnPosition()
     end
     if not decor then return end
     if Hood.Funds then Hood.Funds.LearnShop(id, IsDecorItem) end
+    if Hood.Reps then Hood.Reps.LearnShop(IsDecorItem) end
     local map = C_Map.GetBestMapForUnit("player")
     if not map then return end
     local ok, pos = pcall(C_Map.GetPlayerMapPosition, map, "player")
@@ -582,16 +583,24 @@ local function ItemRow(i)
     Fill(r, COL.text, "HIGHLIGHT", nil, 0.06):SetAllPoints()
     r.icon = r:CreateTexture(nil, "ARTWORK")
     r.icon:SetSize(14, 14)
-    r.icon:SetPoint("LEFT", 22, 0)
+    r.icon:SetPoint("TOPLEFT", 22, -2)
     r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     r.qty = Text(r, "bold", 13, COL.text, "RIGHT")
-    r.qty:SetPoint("LEFT", r.icon, "RIGHT", 4, 0)
+    r.qty:SetPoint("TOPLEFT", r, "TOPLEFT", 40, 0)
+    r.qty:SetHeight(ROW_H)
     r.qty:SetWidth(26)
     ---@type table|nil
     r.item = nil
     r.name = Text(r, "body", 13, COL.text)
-    r.name:SetPoint("LEFT", r.qty, "RIGHT", 6, 0)
+    r.name:SetPoint("TOPLEFT", r.qty, "TOPRIGHT", 6, 0)
     r.name:SetPoint("RIGHT", -8, 0)
+    r.name:SetHeight(ROW_H)
+    -- A second line when the item needs a reputation (ShoppingReps.lua).
+    r.req = Text(r, "body", 11, COL.mutedOn)
+    r.req:SetPoint("TOPLEFT", r.name, "BOTTOMLEFT", 0, 1)
+    r.req:SetPoint("RIGHT", -8, 0)
+    ---@type table|nil
+    r.rep = nil
     r:SetScript("OnClick", function(self) ItemMenu(self, self.item) end)
     r:SetScript("OnEnter", function(self)
         local it = self.item
@@ -599,6 +608,29 @@ local function ItemRow(i)
         if it.itemID then GameTooltip:SetItemByID(it.itemID) else GameTooltip:SetText(it.name) end
         local v = it.vendors[1]
         if v and v.cost and v.cost ~= "" then GameTooltip:AddLine("Cost: " .. Decor.NameCurrencies(v.cost), 1, 1, 1) end
+        local s = self.rep
+        if s then
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine("Needs " .. Hood.Reps.NeedText(s.req), 1, 0.82, 0)
+            if s.meText then
+                local c = s.meMet and { 0.44, 0.88, 0.69 } or { 1, 0.55, 0.48 }
+                GameTooltip:AddDoubleLine("You", s.meText, 1, 1, 1, c[1], c[2], c[3])
+            end
+            if s.warband then
+                GameTooltip:AddLine("Warband reputation: every character shares it.", 0.7, 0.82, 0.79, true)
+            elseif #s.alts > 0 then
+                for i, a in ipairs(s.alts) do
+                    if i > 10 then break end
+                    local c = a.met and { 0.44, 0.88, 0.69 } or { 0.8, 0.8, 0.8 }
+                    local cc = a.class and C_ClassColor and C_ClassColor.GetClassColor(a.class)
+                    GameTooltip:AddDoubleLine(cc and cc:WrapTextInColorCode(a.who) or a.who, a.text,
+                        1, 1, 1, c[1], c[2], c[3])
+                end
+            elseif s.meMet == false then
+                GameTooltip:AddLine("Log in on your other characters once and SquizzHood notes their standing.",
+                    0.7, 0.82, 0.79, true)
+            end
+        end
         GameTooltip:AddLine(string.format("%d still to buy. Click for more options.", it.left), 0.7, 0.82, 0.79)
         GameTooltip:Show()
     end)
@@ -778,8 +810,17 @@ local function DrawCosts(groups, y)
     -- Who could buy the whole list alone.
     local note
     if #lines > 0 then
-        local me, alts = Hood.Funds.WhoCanPayAll(lines)
-        if me then note = "|cff70e0b0You can pay for all of it.|r"
+        local reps = {}
+        if Hood.Reps then
+            for _, g in ipairs(groups) do
+                for _, it in ipairs(g.items) do
+                    local req = Hood.Reps.ForItem(it.itemID)
+                    if req and req.need then reps[#reps + 1] = Hood.Reps.Status(req) end
+                end
+            end
+        end
+        local me, alts = Hood.Funds.WhoCanPayAll(lines, reps)
+        if me then note = "|cff70e0b0You can buy all of it.|r"
         elseif #alts > 0 then
             local names = {}
             for i, a in ipairs(alts) do
@@ -789,9 +830,9 @@ local function DrawCosts(groups, y)
                 -- currency line shows the realms.
                 names[#names + 1] = ClassName((a.who:match("^[^-]+")) or a.who, a.class)
             end
-            note = "Enough for all of it on: " .. table.concat(names, ", ")
+            note = "Could buy all of it: " .. table.concat(names, ", ")
         else
-            note = "No one character has enough for all of it."
+            note = "No one character can buy all of it."
         end
     end
     if unknown > 0 then
@@ -875,8 +916,24 @@ local function DrawTracker()
             ir.icon:SetTexture(icon or 134400)
             ir.qty:SetText(it.left .. "x")
             ir.name:SetText(it.name)
+            local req = Hood.Reps and Hood.Reps.ForItem(it.itemID)
+            local s = req and Hood.Reps.Status(req)
+            ir.rep = s
+            local h = ROW_H
+            if s and s.meMet ~= true then
+                local line = "Needs " .. Hood.Reps.NeedText(req)
+                if s.warband or s.meMet == nil then line = "|cffffd100" .. line .. "|r"
+                elseif s.anyAlt then line = "|cffffd100" .. line .. "|r  |cff70e0b0an alt has it|r"
+                else line = "|cffff8c7a" .. line .. "|r" end
+                ir.req:SetText(line)
+                ir.req:Show()
+                h = ROW_H + 13
+            else
+                ir.req:Hide()
+            end
+            ir:SetHeight(h)
             ir:Show()
-            y = y + ROW_H
+            y = y + h
         end
         y = y + 6
     end

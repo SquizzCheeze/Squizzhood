@@ -315,16 +315,23 @@ end
 --- Who could pay for ALL of these alone (holdings from Funds.Holdings).
 --- Warband-wide currencies count for everyone; anything without a record
 --- for a character rules them out.
-function Funds.WhoCanPayAll(lines)
+--- reps (optional): Reps.Status results; a character must meet each one too.
+function Funds.WhoCanPayAll(lines, reps)
     local db = D()
     local guid = Guid()
     local names, me = {}, true
     for _, h in ipairs(lines) do
         if h.me < h.need then me = false end
     end
+    for _, s in ipairs(reps or {}) do
+        if Hood.Reps.Meets(s, guid) == false then me = false end
+    end
     for g, c in pairs(db and db.chars or {}) do
         if g ~= guid then
             local ok = true
+            for _, s in ipairs(reps or {}) do
+                if not Hood.Reps.Meets(s, g) then ok = false end
+            end
             for _, h in ipairs(lines) do
                 local n
                 if h.shared then n = h.me
