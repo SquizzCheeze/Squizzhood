@@ -2,7 +2,7 @@ SquizzHood - Changelog
 ======================
 
 
-V1.0
+V1.0 (2026-12-31)
 -----
 
 First release. Neighbourhood endeavours, previously being built inside
