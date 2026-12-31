@@ -82,7 +82,7 @@ If you enjoy using SquizzHood, consider supporting development on
 
 ## More addons by Squizz
 
-- **[Squizzumables](https://www.curseforge.com/projects/1483099)** — reminders for food, flasks, oils and class buffs with a click to fix each, plus raid tools and a restyled Cooldown Manager
+- **[Squizzumables](https://www.curseforge.com/projects/1483099)** — one-click reminders for food, flasks, oils and class buffs, plus raid tools and a restyled Cooldown Manager
 - **[SquizzFrames](https://www.curseforge.com/projects/1649203)** — party, raid, pet and unit frames with a full indicator system, click-casting and a tank tracker
 - **[Squizzcap](https://www.curseforge.com/projects/1713974)** — what killed you, how hard it hit and how fast you went down, with every death of a key saved to look back on
 - **[SquizzTalents](https://www.curseforge.com/projects/1705647)** — all your talent builds in one list, with a reminder when your build doesn't match the content
