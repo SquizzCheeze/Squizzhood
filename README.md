@@ -20,9 +20,20 @@ from.
   now. Keep a wishlist and get told when something on it is available.
 - **Shopping list.** Put decor on a list with how many you want. A small card
   on screen shows what to buy, grouped by vendor with their zone, so you
-  buy the right things when you get to town. Pin a vendor with TomTom or
-  Blizzard's map pin. At the vendor's shop, one click (and one confirmation)
-  buys everything on your list that they sell.
+  buy the right things when you get to town. The list is the same on every
+  character. At the vendor's shop, one click (and one confirmation) buys
+  everything on your list that they sell.
+- **What it costs, and who can pay.** The card totals every currency and the
+  gold the list needs, and shows whether you have it, whether your warband
+  does (allowing for the transfer cost), and which of your other characters
+  have enough. Items that need a reputation or renown say so, and which alt
+  has it.
+- **Routes.** Pin a vendor and SquizzHood works out the quickest way there:
+  portals, the flight paths you know, your hearthstones, the Arcantina key
+  and your house teleport. The arrow (TomTom or Blizzard's map pin) points
+  at each step in turn, with a button under it to use the teleport a step
+  needs. For an endeavour vendor it takes you to a neighbourhood running
+  that endeavour.
 - **Favourites.** Star people or neighbourhoods to keep them at the top, and
   get told when a favourite starts a new endeavour.
 - **Friend tooltips.** Hover a friend in your friends list to see what their
@@ -57,7 +68,24 @@ Fonts: Marcellus (Astigmatic) and Endeavour Sans (a modified Alegreya Sans by
 The Alegreya Sans Project Authors / Huerta Tipográfica), both under the SIL
 Open Font License. The licences are included in the addon's `Media` folder.
 
-Vendor locations: from the AllTheThings database (MIT licence, included as
-`Data/LICENSE-AllTheThings.txt`).
+Vendor locations and prices: from the AllTheThings database (MIT licence,
+included as `Data/LICENSE-AllTheThings.txt`).
+
+Portals: the game's own travel data, read through wago.tools.
 
 The shopping list was Kelli's idea.
+
+## Support
+
+If you enjoy using SquizzHood, consider supporting development on
+[Ko-fi](https://ko-fi.com/squizz) ❤️
+
+## More addons by Squizz
+
+- **[Squizzumables](https://www.curseforge.com/projects/1483099)** — reminders for food, flasks, oils and class buffs with a click to fix each, plus raid tools and a restyled Cooldown Manager
+- **[SquizzFrames](https://www.curseforge.com/projects/1649203)** — party, raid, pet and unit frames with a full indicator system, click-casting and a tank tracker
+- **[Squizzcap](https://www.curseforge.com/projects/1713974)** — what killed you, how hard it hit and how fast you went down, with every death of a key saved to look back on
+- **[SquizzTalents](https://www.curseforge.com/projects/1705647)** — all your talent builds in one list, with a reminder when your build doesn't match the content
+- **[DPS Report](https://www.curseforge.com/projects/1504877)** — a lightweight damage meter with spell breakdowns and an end-of-key MVP summary
+- **[Avatar Continued](https://www.curseforge.com/projects/1533608)** — your character model on screen as part of your UI
+- **[KSLBestDungeon](https://www.curseforge.com/projects/1599575)** — ranks Mythic+ dungeons by how many of your KeystoneLoot favorites drop there

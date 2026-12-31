@@ -1,7 +1,7 @@
 SquizzHood - Changelog
 ======================
 
-V1.1
+V1.1 (2027-01-01)
 -----
 
 - Shopping list (Kelli's idea): on the Decor tab, add decor to your shopping
