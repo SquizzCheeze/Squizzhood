@@ -53,25 +53,6 @@ local function Unflatten(flat)
     return out
 end
 
--- iconFileID -> currencyID, preferring currencies you have discovered.
-local iconMap
-local function IconMap()
-    if iconMap then return iconMap end
-    iconMap = {}
-    local seen = {}
-    for id = 1, 5000 do
-        local info = C_CurrencyInfo.GetCurrencyInfo(id)
-        if info and info.iconFileID and info.name and info.name ~= "" then
-            local known = info.discovered or (info.quantity or 0) > 0
-            if not iconMap[info.iconFileID] or (known and not seen[info.iconFileID]) then
-                iconMap[info.iconFileID] = id
-                if known then seen[info.iconFileID] = true end
-            end
-        end
-    end
-    return iconMap
-end
-
 -- The catalog's cost text: pairs of a number and an icon.
 local function ParseCostText(s)
     if type(s) ~= "string" or s == "" then return nil end
@@ -81,13 +62,13 @@ local function ParseCostText(s)
         -- The catalog gives coin icons as file IDs (user report 2027-01-01:
         -- "2000 [Ancient Mana] 1000 [gold]" read as not known); paths too.
         local low = icon:lower()
-        local fid = tonumber(icon)
+        local fid = Decor.IconFileID(icon)
         if n then
             if fid == 237618 or low:find("goldicon") then copper = copper + n * 10000
             elseif fid == 237620 or low:find("silvericon") then copper = copper + n * 100
             elseif fid == 237617 or low:find("coppericon") then copper = copper + n
             else
-                local id = IconMap()[tonumber(icon) or icon]
+                local id = Decor.CurrencyForIcon(icon)
                 if not id then return nil end   -- a cost we cannot name: say "not known"
                 out[#out + 1] = { "c", id, n }
             end

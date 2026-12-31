@@ -598,7 +598,9 @@ local function ItemRow(i)
     -- A second line when the item needs a reputation (ShoppingReps.lua).
     r.req = Text(r, "body", 11, COL.mutedOn)
     r.req:SetPoint("TOPLEFT", r.name, "BOTTOMLEFT", 0, 1)
-    r.req:SetPoint("RIGHT", -8, 0)
+    r.req:SetWidth(TRACK_W - 80)
+    r.req:SetWordWrap(true)
+    r.req:SetJustifyH("LEFT")
     ---@type table|nil
     r.rep = nil
     r:SetScript("OnClick", function(self) ItemMenu(self, self.item) end)
@@ -928,7 +930,8 @@ local function DrawTracker()
                 else line = "|cffff8c7a" .. line .. "|r" end
                 ir.req:SetText(line)
                 ir.req:Show()
-                h = ROW_H + 13
+                -- Wraps rather than cutting off (user report 2027-01-01).
+                h = ROW_H + math.ceil(ir.req:GetStringHeight()) + 2
             else
                 ir.req:Hide()
             end

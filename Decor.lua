@@ -299,10 +299,10 @@ end
 -- A currency's name from its icon, for costs that carry only "5000" and the
 -- icon (the catalog's source text). Built once, the first time it is needed.
 -- Icons are shared now and then, so a currency you have seen wins.
-local currencyByIcon
+local currencyByIcon, currencyIDByIcon
 local function CurrencyByIcon()
     if currencyByIcon then return currencyByIcon end
-    currencyByIcon = {}
+    currencyByIcon, currencyIDByIcon = {}, {}
     local seen = {}
     local get = C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo
     if not get then return currencyByIcon end
@@ -313,11 +313,34 @@ local function CurrencyByIcon()
             local discovered = info.discovered or (info.quantity or 0) > 0
             if not currencyByIcon[icon] or (discovered and not seen[icon]) then
                 currencyByIcon[icon] = info.name
+                currencyIDByIcon[icon] = id
                 seen[icon] = discovered or nil
             end
         end
     end
     return currencyByIcon
+end
+
+-- A |T texture as the file ID currency data uses. The catalog's cost text
+-- can name an icon by path, which never equals an iconFileID (user report
+-- 2027-01-01: Ancient Mana shown unnamed); a texture converts one.
+local probe
+function Decor.IconFileID(tex)
+    local n = tonumber(tex)
+    if n then return n end
+    if type(tex) ~= "string" or tex == "" then return nil end
+    probe = probe or UIParent:CreateTexture(nil, "BACKGROUND")
+    probe:SetTexture(tex)
+    local id = probe.GetTextureFileID and probe:GetTextureFileID()
+    probe:SetTexture(nil)
+    return id
+end
+
+--- The currencyID an icon in a cost stands for, or nil.
+function Decor.CurrencyForIcon(tex)
+    CurrencyByIcon()
+    local id = Decor.IconFileID(tex)
+    return id and currencyIDByIcon[id] or nil
 end
 
 -- Adds the currency's name after each icon in a cost that has none.
@@ -326,7 +349,8 @@ function Decor.NameCurrencies(s)
     if s:find("|t%s*%a") then return s end   -- already named (learned at the vendor)
     local map = CurrencyByIcon()
     return (s:gsub("(|T([^:|]+)[^|]*|t)", function(esc, tex)
-        local name = map[tonumber(tex) or tex]
+        local fid = Decor.IconFileID(tex)
+        local name = fid and map[fid]
         return name and (esc .. " " .. name) or esc
     end))
 end
