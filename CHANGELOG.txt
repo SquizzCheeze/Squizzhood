@@ -1,0 +1,26 @@
+SquizzHood - Changelog
+======================
+
+
+V1.0
+-----
+
+First release. Neighbourhood endeavours, previously being built inside
+Squizzumables, now have their own addon.
+
+- See the endeavour running in every neighbourhood your Battle.net friends,
+  guild members and you live in, plus the house finder's public
+  neighbourhoods: progress, time left, tasks, rewards and your contribution.
+- Visit a friend's or guild member's house, or a public neighbourhood, in one
+  click.
+- Decor tab: every decor item in the game, where it comes from and what it
+  costs, which endeavour vendors sell it, and who is running that endeavour
+  right now. Keep a wishlist and get told when something on it is available.
+- Favourite people and neighbourhoods; get told when a favourite starts a new
+  endeavour.
+- Friend tooltips show what their neighbourhoods are running.
+- Shift-click a row to link it in chat.
+- Optional background scans every 30 minutes.
+- Datatext for Squizzumables' bar and any LibDataBroker display (Titan Panel,
+  ChocolateBar, ElvUI and others).
+- Open with /sqhood, /squizzhood or the minimap's addon list.

@@ -1,0 +1,16 @@
+# BigWigsMods/packager configuration. Nothing is fetched at build time.
+
+package-as: SquizzHood
+
+# Hand-written release notes, used verbatim.
+manual-changelog:
+  filename: CHANGELOG.txt
+  markup-type: text
+
+# Development-only; nothing here should reach a player's AddOns folder.
+ignore:
+  - .github
+  - .pkgmeta
+  - Art
+  - CLAUDE.md
+  - README.md

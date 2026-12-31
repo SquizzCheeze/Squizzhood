@@ -1,0 +1,48 @@
+# SquizzHood
+
+**Neighbourhood endeavours, for every neighbourhood you know.**
+
+SquizzHood finds the neighbourhoods your Battle.net friends, guild members and
+you live in, plus the house finder's public neighbourhoods, and reads the
+endeavour each one is running. It shows them all in one window, and you can
+visit any of them in one click.
+
+## Features
+
+- **Every endeavour at a glance.** One row per neighbourhood, with the
+  endeavour, its progress and who you know there. Select one to see time
+  left, tasks, decor rewards and your own contribution.
+- **One-click visits.** Visit a friend's or guild member's house, or jump to a
+  free plot in a public neighbourhood, straight from the window.
+- **Decor.** Every decor item in the game: where it comes from, what it costs,
+  which endeavour vendors sell it, and who is running that endeavour right
+  now. Keep a wishlist and get told when something on it is available.
+- **Favourites.** Star people or neighbourhoods to keep them at the top, and
+  get told when a favourite starts a new endeavour.
+- **Friend tooltips.** Hover a friend in your friends list to see what their
+  neighbourhoods are running.
+- **Chat links.** Shift-click a row to put its endeavour in chat.
+- **Background scans** every 30 minutes, if you want them (right-click Scan
+  all).
+- **Datatext** for Squizzumables' bar and any LibDataBroker display (Titan
+  Panel, ChocolateBar, ElvUI and others).
+
+## Commands
+
+- `/sqhood` or `/squizzhood`: open the window (also in the minimap's addon list)
+- `/sqhood help`: every command
+
+## Notes
+
+- Retail only, as player housing is retail only.
+- The game only reads one neighbourhood's endeavour at a time, so a full scan
+  of a big friends list takes a minute or two. Scans pause in combat and in
+  instances.
+- Moving from Squizzumables? Your neighbourhood data comes across
+  automatically the first time SquizzHood loads.
+
+## Credits
+
+Fonts: Marcellus (Astigmatic) and Endeavour Sans (a modified Alegreya Sans by
+Huerta Tipográfica), both under the SIL Open Font License; the licences are in
+`Media/`.

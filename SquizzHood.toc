@@ -1,0 +1,26 @@
+## Interface: 120107
+## Title: SquizzHood
+## Notes: Neighbourhood endeavours for your friends, guild and public neighbourhoods: progress, rewards, decor sources and one-click visits. /sqhood
+## Author: Squizz
+## X-License: MIT
+## Version: 1.0
+## OptionalDeps: Squizzumables
+## SavedVariables: SquizzHoodDB
+## IconTexture: Interface\AddOns\SquizzHood\Media\Icon.tga
+## AddonCompartmentFunc: SquizzHood_OnAddonCompartmentClick
+## AddonCompartmentFuncOnEnter: SquizzHood_OnAddonCompartmentEnter
+## AddonCompartmentFuncOnLeave: SquizzHood_OnAddonCompartmentLeave
+
+# Retail only: player housing does not exist on WoW Forever yet. If it comes,
+# see the Client section at the top of Core.lua.
+#
+# Squizzumables is an OptionalDep so that, when installed, it loads first:
+# Core.lua moves its old saved neighbourhood data across (SquizzumablesDB.hood)
+# and registers the datatext on its bar.
+
+Core.lua
+Neighbourhoods.lua
+Decor.lua
+EndeavourTheme.lua
+NeighbourhoodsWindow.lua
+NeighbourhoodsExtras.lua
