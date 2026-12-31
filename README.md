@@ -45,5 +45,5 @@ from.
 ## Credits
 
 Fonts: Marcellus (Astigmatic) and Endeavour Sans (a modified Alegreya Sans by
-Huerta Tipográfica), both under the SIL Open Font License; the licences are in
-`Media/`.
+The Alegreya Sans Project Authors / Huerta Tipográfica), both under the SIL
+Open Font License. The licences are included in the addon's `Media` folder.

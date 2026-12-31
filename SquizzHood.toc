@@ -3,6 +3,7 @@
 ## Notes: Housing companion: neighbourhood endeavours for your friends, guild and public neighbourhoods, one-click visits, and where every decor item comes from. /sqhood
 ## Author: Squizz
 ## X-License: MIT
+## X-Curse-Project-ID: 1922706
 ## Version: 1.0
 ## OptionalDeps: Squizzumables
 ## SavedVariables: SquizzHoodDB
