@@ -23,4 +23,5 @@ Squizzumables, now have their own addon.
 - Optional background scans every 30 minutes.
 - Datatext for Squizzumables' bar and any LibDataBroker display (Titan Panel,
   ChocolateBar, ElvUI and others).
-- Open with /sqhood, /squizzhood or the minimap's addon list.
+- Minimap button (drag to move, /sqhood minimap to hide), or open with
+  /sqhood, /squizzhood or the minimap's addon list.

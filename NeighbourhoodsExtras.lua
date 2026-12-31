@@ -346,6 +346,8 @@ if DT and DT.Register then
         tt:AddLine("Click: open the window.  Right-click: scan all.", 0.5, 0.5, 0.5)
     end
 
+    Hood.DataTooltip = OnEnter   -- the minimap button shows the same (MinimapButton.lua)
+
     DT.Register("Neighbourhood Endeavours", {
         label = "Neighbourhood Endeavours",
         events = { "PLAYER_ENTERING_WORLD", "NEIGHBORHOOD_INITIATIVE_UPDATED" },

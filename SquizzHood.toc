@@ -25,3 +25,4 @@ Decor.lua
 EndeavourTheme.lua
 NeighbourhoodsWindow.lua
 NeighbourhoodsExtras.lua
+MinimapButton.lua

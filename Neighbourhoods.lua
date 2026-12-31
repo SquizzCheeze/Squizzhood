@@ -849,6 +849,7 @@ local function Help()
     Say("/sqhood visit <number> - shows a button that visits a house from /sqhood houses")
     Say("/sqhood houses - houses that can be visited this session")
     Say("/sqhood auto - background scans every 30 minutes on/off")
+    Say("/sqhood minimap - show or hide the minimap button")
     Say("/sqhood catalog - state of the housing catalog read (and read it again)")
     Say("/sqhood verbose - toggle a line per answer")
     Say("/sqhood stop | wipe")
@@ -951,6 +952,12 @@ SlashCmdList.SQUIZZHOOD = function(msg)
         for _, c in pairs(cat or {}) do n = n + 1; if c.vendor then withVendor = withVendor + 1 end end
         Say("housing catalog: %s, %d decor, %d naming a vendor.", state, n, withVendor)
         if state ~= "loading" then D2.LoadCatalog(); Say("reading it again...") end
+    elseif cmd == "minimap" then
+        if Hood.SetMinimapButtonShown then
+            local on = not Hood.MinimapButtonShown()
+            Hood.SetMinimapButtonShown(on)
+            Say("minimap button %s.", on and "shown" or "hidden (/sqhood minimap brings it back)")
+        end
     elseif cmd == "verbose" then
         Hood.verbose = not Hood.verbose
         Say("verbose %s.", Hood.verbose and "on" or "off")

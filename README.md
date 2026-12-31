@@ -30,7 +30,8 @@ from.
 
 ## Commands
 
-- `/sqhood` or `/squizzhood`: open the window (also in the minimap's addon list)
+- `/sqhood` or `/squizzhood`: open the window (also the minimap button and the minimap's addon list)
+- `/sqhood minimap`: show or hide the minimap button
 - `/sqhood help`: every command
 
 ## Notes
