@@ -83,9 +83,11 @@ function Shop.Remaining(decorID)
     local e = db and db.shopping[decorID]
     if not e then return 0, nil end
     local have = Have(decorID)
-    if not (have and e.base) then return e.want, e.want end
-    if have < e.base then e.base = have end   -- destroyed one: never "bought" by losing it
-    return math.max(0, e.want - (have - e.base)), e.want
+    if not (have and type(e.base) == "number") then return e.want, e.want end
+    -- base never moves down. It used to follow a lower reading (a destroyed
+    -- one), but zoning reads 0 owned for a moment, so base fell to 0 and the
+    -- real count coming back looked like a purchase (user report 2027-01-01).
+    return math.max(0, e.want - math.max(0, have - e.base)), e.want
 end
 
 function Shop.IsListed(decorID)
@@ -94,6 +96,12 @@ function Shop.IsListed(decorID)
 end
 
 local Refresh   -- forward
+
+-- Storage counts read low around a loading screen. No list maths until
+-- they have had a few seconds to come back.
+local settledAt = 0
+function Shop.Unsettled() return GetTime() < settledAt end
+local function Unsettle(secs) settledAt = math.max(settledAt, GetTime() + secs) end
 
 --- Change how many to buy. n <= 0 takes it off the list.
 function Shop.Set(decorID, n)
@@ -104,7 +112,8 @@ function Shop.Set(decorID, n)
         db.shopping[decorID] = nil
     else
         if not e then
-            db.shopping[decorID] = { base = Have(decorID), want = n }
+            -- Added mid-zoning, the count is not trusted: Settle fills it in.
+            db.shopping[decorID] = { base = (not Shop.Unsettled() and Have(decorID)) or "pending", want = n }
             db.shopUI.hidden = nil   -- adding something brings the tracker back
         else
             -- want counts from base: with 2 of 5 bought (3 left), "3 more" sets
@@ -135,10 +144,11 @@ end
 local function Settle()
     local db = D()
     if not db then return end
+    if Shop.Unsettled() then return end   -- counts read low around a loading screen
     local done = {}
     for decorID, e in pairs(db.shopping) do
         local have = Have(decorID)
-        if have and not e.base then e.base = have end
+        if have and (not e.base or e.base == "pending") then e.base = have end
         if have and e.base and Shop.Remaining(decorID) == 0 then done[#done + 1] = decorID end
     end
     for _, decorID in ipairs(done) do
@@ -1213,6 +1223,9 @@ Hood.OnChange(Refresh)
 
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_LOGIN")
+ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+ev:RegisterEvent("LOADING_SCREEN_ENABLED")
+ev:RegisterEvent("LOADING_SCREEN_DISABLED")
 ev:RegisterEvent("MERCHANT_SHOW")
 ev:RegisterEvent("MERCHANT_UPDATE")
 ev:RegisterEvent("MERCHANT_CLOSED")
@@ -1221,6 +1234,13 @@ ev:RegisterEvent("HOUSING_STORAGE_UPDATED")
 ev:RegisterEvent("CURRENCY_DISPLAY_UPDATE")
 ev:RegisterEvent("PLAYER_MONEY")
 ev:SetScript("OnEvent", function(_, event)
+    if event == "LOADING_SCREEN_ENABLED" then Unsettle(60); return end
+    if event == "PLAYER_ENTERING_WORLD" or event == "LOADING_SCREEN_DISABLED" then
+        if event == "LOADING_SCREEN_DISABLED" then settledAt = 0 end
+        Unsettle(8)
+        C_Timer.After(8.5, function() if Refresh then Refresh() end end)
+        return
+    end
     if event == "PLAYER_LOGIN" then
         -- The list is account-wide (SquizzHoodDB), so it is on screen on every
         -- character from the moment they log in. The catalog answers owned
