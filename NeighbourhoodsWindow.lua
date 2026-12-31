@@ -679,6 +679,17 @@ local function ShowDecorIcon(slot, decorID, info, title, owned)
     slot.owned:SetShown(owned and owned > 0 or false)
 end
 
+-- The Decor pane's picture: as big as the room between the columns' top and
+-- the buttons on the bottom edge allows (at most 150), centred over them.
+local function FitDecorIcon(p)
+    local top, below = p.icon:GetTop(), p.wish:GetTop()
+    if not (top and below) then return end
+    local s = math.max(64, math.min(150, math.floor(top - below - 10)))
+    p.icon:SetSize(s, s)
+    p.icon:ClearAllPoints()
+    p.icon:SetPoint("TOPLEFT", p.colR, "TOPLEFT", 50 + math.floor((150 - s) / 2), 4)
+end
+
 local function DrawDecorDetail(dd)
     local d = frame.detail
     local p = d.dpane
@@ -756,6 +767,10 @@ local function DrawDecorDetail(dd)
         p.shopCount.text:SetText(Shop.Remaining(dd.decorID) .. " to buy")
     end
     p:Show()
+    -- After the name has been fitted (it moves the columns), and again next
+    -- frame in case the layout had not settled yet.
+    FitDecorIcon(p)
+    C_Timer.After(0, function() if p:IsShown() then FitDecorIcon(p) end end)
     -- Visit the first neighbourhood running it.
     SetVisit(first and { guid = first.guid, keys = { first.key }, public = first.public } or nil)
 end
@@ -1137,10 +1152,19 @@ local function BuildDetail()
     p.runText:SetSpacing(4)
     p.runText:SetPoint("TOPLEFT", p.runHead, "BOTTOMLEFT", 0, -4)
     p.runText:SetWidth(280)
+    p.colR = colR
     p.icon = IconSlot(p, 150)
     p.icon:SetPoint("TOPLEFT", colR, "TOPLEFT", 50, 4)
+    -- The two buttons sit on the window's bottom edge, under the picture's
+    -- column, and the picture shrinks to the room left (FitDecorIcon): a name
+    -- wrapping to two or three lines pushes the columns down, which pushed
+    -- the shopping button off the window (user report 2027-01-01).
+    p.foot = CreateFrame("Frame", nil, p)
+    p.foot:SetSize(150, 1)
+    p.foot:SetPoint("LEFT", colR, "LEFT", 50, 0)
+    p.foot:SetPoint("BOTTOM", frame, "BOTTOM", 0, 16)
     p.wish = DarkButton(p, nil, 150, 30)
-    p.wish:SetPoint("TOPLEFT", p.icon, "BOTTOMLEFT", 0, -10)
+    p.wish:SetPoint("BOTTOMLEFT", p.foot, "TOPLEFT", 0, 36)
     Border(p.wish, COL.border)
     p.wish.text = Text(p.wish, "bold", 15, COL.text, "CENTER")
     p.wish.text:SetPoint("CENTER")
