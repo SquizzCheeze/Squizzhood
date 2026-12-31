@@ -316,8 +316,31 @@ function Shop.SetPinMode(mode)
         or mode == "tomtom" and "TomTom" or "Blizzard's map pin")
 end
 
---- Pin a vendor from Shop.VendorsFor. quiet: no chat line on success.
-function Shop.Pin(v, quiet)
+--- Put the arrow on one spot: TomTom (returns its waypoint) or the map pin
+--- (returns true). nil if neither could take it.
+function Shop.PinPoint(map, x, y, title, quiet)
+    local zone = MapName(map) or "?"
+    local mode = PinMode()
+    if mode ~= "map" and HasTomTom() then
+        local uid = _G.TomTom:AddWaypoint(map, x / 100, y / 100, { title = title .. " (SquizzHood)", from = "SquizzHood",
+            persistent = false, minimap = true, world = true, crazy = true })
+        if not quiet then Say("TomTom: %s, %s %.1f, %.1f.", title, zone, x, y) end
+        return uid or true
+    end
+    if mode == "tomtom" and not quiet then Say("TomTom isn't loaded, so it's Blizzard's map pin.") end
+    if C_Map.CanSetUserWaypointOnMap and C_Map.CanSetUserWaypointOnMap(map) then
+        C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(map, x / 100, y / 100))
+        if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then C_SuperTrack.SetSuperTrackedUserWaypoint(true) end
+        if not quiet then Say("map pin: %s, %s %.1f, %.1f.", title, zone, x, y) end
+        return true
+    end
+    Say("%s can't hold a map pin. %s is at %.1f, %.1f there.", zone, title, x, y)
+    return nil
+end
+
+--- Pin a vendor from Shop.VendorsFor: the route there when Routing.lua can
+--- find one (direct = just the vendor). quiet: no chat line on success.
+function Shop.Pin(v, quiet, direct)
     if not v then return false end
     local c = v.coord
     if not c then
@@ -325,24 +348,8 @@ function Shop.Pin(v, quiet)
             v.name or "that vendor", v.zone and (" (" .. v.zone .. ")") or "")
         return false
     end
-    local zone = v.zone or MapName(c[1]) or "?"
-    local title = (v.name or "Vendor") .. " (SquizzHood)"
-    local mode = PinMode()
-    if mode ~= "map" and HasTomTom() then
-        _G.TomTom:AddWaypoint(c[1], c[2] / 100, c[3] / 100, { title = title, from = "SquizzHood",
-            persistent = false, minimap = true, world = true, crazy = true })
-        if not quiet then Say("TomTom: %s, %s %.1f, %.1f.", v.name or "vendor", zone, c[2], c[3]) end
-        return true
-    end
-    if mode == "tomtom" and not quiet then Say("TomTom isn't loaded, so it's Blizzard's map pin.") end
-    if C_Map.CanSetUserWaypointOnMap and C_Map.CanSetUserWaypointOnMap(c[1]) then
-        C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(c[1], c[2] / 100, c[3] / 100))
-        if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then C_SuperTrack.SetSuperTrackedUserWaypoint(true) end
-        if not quiet then Say("map pin: %s, %s %.1f, %.1f.", v.name or "vendor", zone, c[2], c[3]) end
-        return true
-    end
-    Say("%s can't hold a map pin. %s is at %.1f, %.1f there.", zone, v.name or "The vendor", c[2], c[3])
-    return false
+    if not direct and Hood.Route and Hood.Route.Start(v, quiet) then return true end
+    return Shop.PinPoint(c[1], c[2], c[3], v.name or "Vendor", quiet) ~= nil
 end
 
 -- ============================================================================
@@ -542,10 +549,18 @@ local function BuildTracker()
     f.pinAll = SmallButton(f, "Pin all vendors", 120, 22)
     f.pinAll:SetScript("OnClick", function()
         local n = 0
-        for _, g in ipairs(Groups()) do if g.vendor and Shop.Pin(g.vendor, true) then n = n + 1 end end
+        for _, g in ipairs(Groups()) do if g.vendor and Shop.Pin(g.vendor, true, true) then n = n + 1 end end
         Say("pinned %d vendor%s in TomTom.", n, n == 1 and "" or "s")
     end)
     return f
+end
+
+local function Routed(v)
+    local R = Hood.Route
+    if not R then return nil end
+    local rv, step, n = R.Active()
+    if rv and v and rv.npcID == v.npcID and rv.name == v.name then return step, n end
+    return nil
 end
 
 local function VendorRow(i)
@@ -561,18 +576,32 @@ local function VendorRow(i)
     r.zone = Text(r, "body", 12, COL.mutedOn)
     r.zone:SetPoint("TOPLEFT", r.name, "BOTTOMLEFT", 0, -2)
     r.zone:SetPoint("RIGHT", -44, 0)
+    -- The route's next step, while this vendor is the one being routed to.
+    r.step = Text(r, "body", 12, COL.text)
+    r.step:SetPoint("TOPLEFT", r.zone, "BOTTOMLEFT", 0, -2)
+    r.step:SetWidth(TRACK_W - 24)
+    r.step:SetWordWrap(true)
+    r.step:SetJustifyH("LEFT")
     ---@type table|nil
     r.vendor = nil
     r.pin = SmallButton(r, "Pin", 36, 20)
     r.pin:SetPoint("TOPRIGHT", -8, -4)
-    r.pin:SetScript("OnClick", function() Shop.Pin(r.vendor) end)
+    r.pin:SetScript("OnClick", function()
+        if Routed(r.vendor) then Hood.Route.Stop() else Shop.Pin(r.vendor) end
+    end)
     r.pin:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         local v = r.vendor
-        GameTooltip:SetText(v and v.coord and ("Waypoint to " .. (v.name or "vendor")) or "No position yet")
+        if Routed(v) then
+            GameTooltip:SetText("Stop the route")
+            GameTooltip:Show()
+            return
+        end
+        GameTooltip:SetText(v and v.coord and ("Route to " .. (v.name or "vendor")) or "No position yet")
         if v and v.coord then
             GameTooltip:AddLine(string.format("%s %.1f, %.1f (%s)", v.zone or "?", v.coord[2], v.coord[3],
                 Shop.PinModeName()), 1, 1, 1)
+            GameTooltip:AddLine("The quickest way: portals, the flight paths you know and teleports you have used, the arrow on each step in turn.", 0.7, 0.82, 0.79, true)
         else
             GameTooltip:AddLine("Open their shop once and SquizzHood remembers where they stand.", 1, 1, 1, true)
         end
@@ -915,8 +944,19 @@ local function DrawTracker()
         else
             r.pin:SetAlpha(0.45)
         end
+        local step, left = Routed(v)
+        r.pin.text:SetText(step and "Stop" or "Pin")
+        local h = 38
+        if step then
+            r.step:SetText(string.format("|cffffd100Next|r (%d step%s): %s", left, left == 1 and "" or "s", step.text))
+            r.step:Show()
+            h = 38 + math.ceil(r.step:GetStringHeight()) + 2
+        else
+            r.step:Hide()
+        end
+        r:SetHeight(h - 2)
         r:Show()
-        y = y + 38
+        y = y + h
         for _, it in ipairs(g.items) do
             ii = ii + 1
             local ir = ItemRow(ii)

@@ -18,7 +18,7 @@ local FLAT = T.textures.flat
 local RELEASE_NOTES = {
     ["1.1"] = {
         "Shopping list (Kelli's idea): add decor on the Decor tab with how many you want. A small card on screen shows what to buy, from which vendor and where.",
-        "Pin a vendor with TomTom or Blizzard's map pin.",
+        "Pin a vendor and SquizzHood routes you there: portals, your flight paths and teleports, one step at a time on TomTom or Blizzard's map pin.",
         "See what it all costs and whether you can pay: your warband's currencies and which of your alts have enough.",
         "Items that need a reputation you don't have say so, and which of your alts has it.",
         "At the vendor's shop, Buy all buys everything on your list that they sell, in one click.",

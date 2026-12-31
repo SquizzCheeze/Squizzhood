@@ -24,6 +24,12 @@ V1.1
 - Reputation: an item that needs a reputation or renown you don't have says
   so under its name, and whether one of your alts has it. Hover it for each
   character's standing. "Could buy all of it" counts reputation too.
+- Routes: Pin now finds the quickest way to the vendor, through portals,
+  the flight paths you know and teleports you have used, and points the
+  arrow (TomTom or the map pin) at each step in turn. The next step shows
+  under the vendor on the card; Stop ends it. The portals come from the
+  game's own travel data, and SquizzHood learns the ones you use, so a
+  portal it has slightly out of place mends itself.
 - The list is the same on every character, and shows as soon as you log in.
 - /sqhood shop shows or hides the list.
 

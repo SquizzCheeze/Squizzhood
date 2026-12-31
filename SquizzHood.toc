@@ -35,5 +35,7 @@ Data\VendorData.lua
 ShoppingFunds.lua
 ShoppingReps.lua
 Shopping.lua
+Data\PortalData.lua
+Routing.lua
 MinimapButton.lua
 Welcome.lua
