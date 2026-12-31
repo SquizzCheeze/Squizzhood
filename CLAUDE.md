@@ -82,6 +82,13 @@ checking an API.
   mended in `travel.fix["exit<node>"]`. The use button is a secure action
   button under TomTom's arrow / SuperTrackedFrame; it detaches and hides on
   PLAYER_REGEN_DISABLED (anchoring would make Blizzard's marker protected).
+  Endeavour vendors (`v.during`): `PickHood` chooses a neighbourhood whose
+  `db.endeavours[guid].title` matches and has not ended: the one you stand
+  in, your own house (teleporthome), `Hood.HouseFor` (secure visithouse),
+  or a public one (`Hood.TourPublic`, from PreClick). Each neighbourhood's
+  map (2352 Founder's Point, 2351 Razorwind) is noted in `db.hoods[guid].map`
+  while you stand in it, to pick the vendor's coordinate. Jumps into or out
+  of the neighbourhood instances (2735, 2736) are never learned as portals.
 - `Shopping.lua`: the decor shopping list (Kelli's request, 2027-01-01):
   `SquizzHoodDB.shopping[decorID] = {want, base}`, progress counted from
   owned + bags against `base`, so manual purchases count. The tracker card,

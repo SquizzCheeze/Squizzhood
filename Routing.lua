@@ -318,12 +318,97 @@ local function HomeReady()
 end
 
 local function UseIcon(use)
+    if use.type == "visithouse" or use.type == "tour" then return "Interface/Icons/inv_misc_map02" end
     if use.type == "teleporthome" then return "Interface/Icons/inv_misc_rune_01" end
     if use.item then return C_Item.GetItemIconByID(use.item) end
     if use.spell then return C_Spell.GetSpellTexture(use.spell) end
     return nil
 end
 Route.UseIcon = UseIcon
+
+-- ============================================================================
+-- Endeavour vendors: only in a neighbourhood whose endeavour is theirs
+-- ============================================================================
+
+-- Every Founder's Point (or Razorwind Shores) shares one map, so the graph
+-- alone would send you to any of them: your own house, whatever its
+-- endeavour (user report 2027-01-01). For a vendor with `during`, the route
+-- first gets you into a neighbourhood running that endeavour now:
+-- the one you stand in, else your own house there (teleport home), else a
+-- house SquizzHood can visit this session (secure "visithouse"), else a
+-- public one through the house finder (Hood.TourPublic).
+local HOOD_MAPS = { [2352] = true, [2351] = true }       -- Founder's Point, Razorwind Shores
+local HOOD_INSTANCES = { [2735] = true, [2736] = true }
+
+local function HoodsRunning(title)
+    local db = Hood.DB()
+    local out = {}
+    if not (db and title) then return out end
+    local now = time()
+    for guid, e in pairs(db.endeavours or {}) do
+        if e.title == title and not e.empty and (not e.endsAt or e.endsAt > now) then out[#out + 1] = guid end
+    end
+    return out
+end
+
+local function MyHouseIn(guid)
+    for _, h in ipairs(myHouses) do if h.neighborhoodGUID == guid then return h end end
+    return nil
+end
+
+local function HoodName(guid)
+    local db = Hood.DB()
+    local h = db and db.hoods and db.hoods[guid]
+    return h and h.name or "a neighbourhood"
+end
+
+--- The best neighbourhood for an endeavour, and how to get in.
+--- Returns guid, use (nil when you are already there), or nil.
+local function PickHood(title)
+    local here = C_Housing.GetCurrentNeighborhoodGUID and C_Housing.GetCurrentNeighborhoodGUID()
+    local list = HoodsRunning(title)
+    for _, g in ipairs(list) do if g == here then return g, nil end end
+    for _, g in ipairs(list) do
+        local h = MyHouseIn(g)
+        if h then return g, { type = "teleporthome", house = h } end
+    end
+    for _, g in ipairs(list) do
+        local h = Hood.HouseFor and Hood.HouseFor(g)
+        if h and h.houseGUID and h.plotID then
+            return g, { type = "visithouse", house = { neighborhoodGUID = g, houseGUID = h.houseGUID, plotID = h.plotID } }
+        end
+    end
+    local db = Hood.DB()
+    for _, g in ipairs(list) do
+        local hood = db and db.hoods and db.hoods[g]
+        if hood and hood.public and Hood.TourPublic then return g, { type = "tour", hood = g } end
+    end
+    return nil
+end
+
+--- A vendor's spot on that neighbourhood's map (its kind learned while you
+--- stand in one), else the coordinate it came with.
+local function VendorCoordFor(v, guid)
+    local db = Hood.DB()
+    local map = db and db.hoods and db.hoods[guid] and db.hoods[guid].map
+    local list = v.npcID and ns.VendorData and ns.VendorData.vendors[v.npcID]
+    if list then
+        for i = 2, #list do
+            local c = list[i]
+            if (map and c[1] == map) or (not map and HOOD_MAPS[c[1]] and not HOOD_MAPS[v.coord[1]]) then return c end
+        end
+    end
+    return v.coord
+end
+
+local function NoteHoodMap()
+    local g = C_Housing.GetCurrentNeighborhoodGUID and C_Housing.GetCurrentNeighborhoodGUID()
+    if not g then return end
+    local db = Hood.DB()
+    local hood = db and db.hoods and db.hoods[g]
+    local map = C_Map.GetBestMapForUnit("player")
+    if hood and map and HOOD_MAPS[map] and hood.map ~= map then hood.map = map end
+end
 
 -- ============================================================================
 -- The graph, and the quickest way through it
@@ -585,7 +670,9 @@ local function UseButton()
     end)
     b:SetScript("OnLeave", GameTooltip_Hide)
     b:SetScript("PreClick", function(self)
-        if self.house then lastSpell = { home = self.house.houseGUID, t = GetTime() } end
+        if self.house then lastSpell = { home = self.house.houseGUID, t = GetTime() }
+        elseif self.visit then lastSpell = { visit = true, t = GetTime() } end
+        if self.tour then Hood.TourPublic(self.tour) end
     end)
     b:Hide()
     useBtn = b
@@ -618,12 +705,22 @@ local function UpdateUse()
         b:SetAttribute(k, nil)
     end
     b.house = nil
+    b.tour = nil
+    b.visit = use.type == "visithouse" or use.type == "tour" or nil
     if use.type == "toy" then
         b:SetAttribute("type", "toy"); b:SetAttribute("toy", use.item)
     elseif use.type == "item" then
         b:SetAttribute("type", "item"); b:SetAttribute("item", "item:" .. use.item)
     elseif use.type == "spell" then
         b:SetAttribute("type", "spell"); b:SetAttribute("spell", use.spell)
+    elseif use.type == "visithouse" then
+        local h = use.house
+        b:SetAttribute("type", "visithouse")
+        b:SetAttribute("house-neighborhood-guid", h.neighborhoodGUID)
+        b:SetAttribute("house-guid", h.houseGUID)
+        b:SetAttribute("house-plot-id", h.plotID)
+    elseif use.type == "tour" then
+        b.tour = use.hood   -- not secure: PreClick runs the finder's visit
     elseif use.type == "teleporthome" then
         local h = use.house
         b:SetAttribute("type", "teleporthome")
@@ -653,6 +750,32 @@ end
 Replan = function(quiet)
     if not active then return end
     if InCombatLockdown() then return end   -- PLAYER_REGEN_ENABLED replans
+    if active.endeavour then
+        local guid, use = PickHood(active.endeavour)
+        if not guid then
+            if not active.noHood and not quiet then
+                Say("no neighbourhood known with %s on right now. Open SquizzHood and scan, then Pin again.", active.endeavour)
+            end
+            active.noHood = true
+            active.steps = { { text = "find a neighbourhood with " .. active.endeavour .. " (scan in SquizzHood)" } }
+            ClearArrow()
+            Redraw()
+            return
+        end
+        active.noHood = nil
+        local c = VendorCoordFor(active.vendor, guid)
+        local inst, wx, wy = ToWorld(c[1], c[2], c[3])
+        if inst then active.goal = { inst = inst, x = wx, y = wy, name = active.vendor.name } end
+        if use then
+            local how = use.type == "teleporthome" and "Teleport to your house in "
+                or use.type == "tour" and "Visit (house finder) " or "Visit a house in "
+            active.steps = { { text = how .. HoodName(guid) .. " (" .. active.endeavour .. ")", spell = true, use = use },
+                { text = "Go to " .. (active.vendor.name or "the vendor"), at = active.goal, final = true } }
+            if active.steps[1].use then ClearArrow() end
+            Redraw()
+            return
+        end
+    end
     local steps, why = Plan(active.goal)
     if not steps then
         -- Right after a portal or loading screen the game has no position for
@@ -694,6 +817,7 @@ function Route.Start(v, quiet)
     local inst, wx, wy = ToWorld(v.coord[1], v.coord[2], v.coord[3])
     if not inst then return false end
     active = { vendor = v, goal = { inst = inst, x = wx, y = wy, name = v.name } }
+    if v.during and C_Housing and C_Housing.GetCurrentNeighborhoodGUID then active.endeavour = v.during end
     Replan(quiet)
     return active ~= nil
 end
@@ -762,6 +886,7 @@ local function Learn(from, to)
     if not db then return end
     local now = time()
     if lastSpell and GetTime() - lastSpell.t < 20 then
+        if lastSpell.visit then lastSpell = nil; return end
         if lastSpell.home then
             db.travel.home = db.travel.home or {}
             db.travel.home[lastSpell.home] = { to.inst, to.x, to.y, now }
@@ -782,6 +907,9 @@ local function Learn(from, to)
             return
         end
     end
+    -- Into or out of a neighbourhood other than by its portals: a visit,
+    -- a return or a house teleport, never a portal at that spot.
+    if HOOD_INSTANCES[to.inst] or HOOD_INSTANCES[from.inst] then return end
     -- A portal at "from". Mend a data portal close by.
     local nodeID = NearestNode(from.inst, from.x, from.y, { [0] = true, [1] = true }, 80)
     if nodeID then
@@ -814,6 +942,7 @@ local function Sample()
         end
     end
     last = { inst = inst, x = x, y = y, t = now }
+    NoteHoodMap()
     if active then Near() end
     if active and useBtn and useBtn:IsShown() and not InCombatLockdown() then PlaceUse(useBtn) end
 end

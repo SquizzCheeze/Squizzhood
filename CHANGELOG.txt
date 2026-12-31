@@ -34,6 +34,9 @@ V1.1
   Personal Key to the Arcantina and the teleport to your house, and know
   the portals from the neighbourhoods back to Stormwind and Orgrimmar.
   When a step is one of those, a button to use it shows under the arrow.
+- Endeavour vendors: the route takes you to a neighbourhood running that
+  vendor's endeavour now (your own house there, a house SquizzHood can
+  visit, or a public one), with the button doing the visit.
 - The list is the same on every character, and shows as soon as you log in.
 - /sqhood shop shows or hides the list.
 
