@@ -9,6 +9,8 @@ V1.2
   once per character: a house belongs to the whole account, so every alt
   answered with the same house. Your own alts are no longer listed as other
   people. Takes effect after the next scan.
+- The right-click menu on a neighbourhood has one Favourite per player, under
+  the house owner's name, instead of one per character.
 
 
 V1.1 (2027-01-01)

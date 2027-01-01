@@ -130,10 +130,13 @@ end
 -- player eight times (user report 2027-01-02). People whose answer put them
 -- on the same plot of this neighbourhood are one player: one name, with the
 -- count of characters; your own alts are you, and are not listed at all.
+-- g.players holds one entry per player, { name, keys }, for the row's menu
+-- (one Favourite per player, under the house owner's name).
 local function AddPerson(g, key, p)
     for _, k in ipairs(g.keys) do if k == key then return end end
     local plot = p.plots and p.plots[g.guid]
     local db = Hood.DB()
+    g.players = g.players or {}
     if plot and p.kind ~= "me" then
         local me = db and db.people.me
         if me and me.plots and me.plots[g.guid] == plot then return end
@@ -142,6 +145,7 @@ local function AddPerson(g, key, p)
         if seen then
             g.keys[#g.keys + 1] = key
             seen.n = seen.n + 1
+            seen.player.keys[#seen.player.keys + 1] = key
             g.people[seen.i] = string.format("%s (%d characters)", seen.name, seen.n)
             return
         end
@@ -150,11 +154,32 @@ local function AddPerson(g, key, p)
         local name = house and type(house.owner) == "string" and house.owner ~= "" and house.owner or ShortTag(p.label)
         g.keys[#g.keys + 1] = key
         g.people[#g.people + 1] = name
-        g.plots[plot] = { i = #g.people, n = 1, name = name }
+        local player = { name = name, keys = { key } }
+        g.players[#g.players + 1] = player
+        g.plots[plot] = { i = #g.people, n = 1, name = name, player = player }
         return
     end
     g.keys[#g.keys + 1] = key
     g.people[#g.people + 1] = p.kind == "me" and "You" or ShortTag(p.label)
+    if p.kind ~= "me" then g.players[#g.players + 1] = { name = ShortTag(p.label), keys = { key } } end
+end
+
+-- A player is a favourite when any of their characters is.
+local function PlayerIsFavourite(player)
+    for _, k in ipairs(player.keys) do if Hood.IsFavourite(k) then return true end end
+    return false
+end
+
+-- Ticking favourites the player once; unticking clears every character of
+-- theirs that was a favourite (from before they were shown as one).
+local function TogglePlayerFavourite(player)
+    if PlayerIsFavourite(player) then
+        for _, k in ipairs(player.keys) do
+            if Hood.IsFavourite(k) then Hood.ToggleFavourite(k) end
+        end
+    else
+        Hood.ToggleFavourite(player.keys[1])
+    end
 end
 
 local function GroupMatches(g, needle)
@@ -391,12 +416,11 @@ local function GroupMenu(owner, g)
             local hid = "hood:" .. g.guid
             root:CreateCheckbox("Favourite Neighbourhood", function() return Hood.IsFavourite(hid) end,
                 function() Hood.ToggleFavourite(hid) end)
-            for i, k in ipairs(g.keys) do
-                if k ~= "me" and i <= 8 then
-                    local db = Hood.DB()
-                    local p = db and db.people[k]
-                    root:CreateCheckbox("Favourite " .. ShortTag(p and p.label), function() return Hood.IsFavourite(k) end,
-                        function() Hood.ToggleFavourite(k) end)
+            table.sort(g.players or {}, function(a, b) return a.name < b.name end)
+            for i, player in ipairs(g.players or {}) do
+                if i <= 8 then
+                    root:CreateCheckbox("Favourite " .. player.name, function() return PlayerIsFavourite(player) end,
+                        function() TogglePlayerFavourite(player) end)
                 end
             end
             root:CreateDivider()
