@@ -1,7 +1,7 @@
 SquizzHood - Changelog
 ======================
 
-V1.3
+V1.3 (2027-01-02)
 -----
 
 - The shopping list knows the promotional decor resupply vendors: Tuuran

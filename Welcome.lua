@@ -16,6 +16,11 @@ local FLAT = T.textures.flat
 
 -- Highlights per version, newest first. Keyed by the .toc Version string.
 local RELEASE_NOTES = {
+    ["1.3"] = {
+        "The shopping list knows the promotional decor vendors: Tuuran in Stormwind, Gabbi in Orgrimmar and Dennia Silvertongue in Silvermoon, with their prices.",
+        "Any decor vendor's stock is remembered when you open their shop, wherever they stand.",
+        "Waypoints to vendors in Stormwind, Orgrimmar and other old-world zones work again.",
+    },
     ["1.2"] = {
         "A player with several characters in your guild is listed once in their neighbourhood, with how many characters they have there. Your own alts are no longer listed as other people.",
         "Friends and guild members are no longer filed under each other's houses when the server answers slowly. Run Scan all once to clear what was misfiled.",
