@@ -1,7 +1,7 @@
 SquizzHood - Changelog
 ======================
 
-V1.2
+V1.2 (2027-01-02)
 -----
 
 - A guild member with several characters in your guild is listed once in
