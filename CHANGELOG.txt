@@ -11,6 +11,13 @@ V1.2
   people. Takes effect after the next scan.
 - The right-click menu on a neighbourhood has one Favourite per player, under
   the house owner's name, instead of one per character.
+- Friends and guild members were sometimes filed under each other's houses:
+  a slow answer from the server, after SquizzHood had moved on to the next
+  person, was saved as that person's. Answers are now matched to the
+  question they answer, and the next scan replaces what was misfiled.
+- Neighbourhoods no longer lose their name when the game answers with an
+  empty one; a row with no name known says "Unknown neighbourhood" until a
+  scan brings it back.
 
 
 V1.1 (2027-01-01)

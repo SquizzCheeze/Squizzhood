@@ -111,7 +111,15 @@ Squizzumables; Core.lua provides small stand-ins.
   loaded. Vamoose's addons are All Rights Reserved: ideas and API knowledge
   only, never code.
 - Replies to `GetOthersOwnedHouses` do not say whose houses they are: ask one
-  person at a time.
+  person at a time, AND match replies to questions in order. A hook on
+  `C_Housing.GetOthersOwnedHouses` queues every call (ours and Blizzard's View
+  Houses); a reply is used only when it answers our current question. Taking
+  any reply as the answer filed late replies (after ANSWER_TIMEOUT) under the
+  next person (2027-01-02). At the end of a walk, `SettleWalk` replaces a
+  person's hoods/plots with exactly what they answered, when every question
+  for them was answered. A house is per ACCOUNT, so alts on one plot are one
+  player (`people[key].plots`, grouped in the window's AddPerson). Never let
+  an empty `neighborhoodName` replace a stored one.
 - Retail only (`## Interface: 120107`). For Forever: add its interface number,
   verify the housing APIs in C:\dev\wow-ui-source-forever, then set
   `ns.FOREVER_HAS_HOUSING = true`.

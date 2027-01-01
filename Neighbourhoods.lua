@@ -85,9 +85,13 @@ local function DB()
     return d
 end
 
+-- An answer can carry an empty neighbourhood name; it must never replace a
+-- good one (user report 2027-01-02: rows with no name after a scan).
+local function NonEmpty(v) return type(v) == "string" and v ~= "" end
+
 local sessionHouses = {}   -- [neighborhoodGUID] = { {houseGUID, plotID, owner, houseName, person}, ... }
 
-local function NoteHouses(personKey, houseInfos)
+local function NoteHouses(personKey, houseInfos, got)
     local db = DB()
     if not db then return 0 end
     local person = db.people[personKey]
@@ -98,11 +102,12 @@ local function NoteHouses(personKey, houseInfos)
             n = n + 1
             local hood = db.hoods[guid] or { houses = {} }
             db.hoods[guid] = hood
-            hood.name = h.neighborhoodName or hood.name
+            if NonEmpty(h.neighborhoodName) then hood.name = h.neighborhoodName end
             hood.houses = hood.houses or {}
             if h.plotID then
                 hood.houses[h.plotID] = { owner = h.ownerName, houseName = h.houseName }
             end
+            if got then got[guid] = h.plotID or false end
             if person then
                 person.hoods = person.hoods or {}
                 person.hoods[guid] = true
@@ -202,7 +207,41 @@ end
 -- The houses walk: GetOthersOwnedHouses, one person at a time.
 -- ============================================================================
 
-local walk = { list = {}, i = 0, out = nil, timer = nil, found = 0, running = false, onDone = nil }
+local walk = { list = {}, i = 0, out = nil, timer = nil, found = 0, running = false, onDone = nil,
+               got = {}, incomplete = {} }
+
+-- A houses answer (VIEW_HOUSES_LIST_RECIEVED) does not say whose houses they
+-- are. Taking every answer as the reply to our latest question filed a late
+-- reply (after ANSWER_TIMEOUT moved on) under the NEXT person, and an answer
+-- to Blizzard's own View Houses under whoever we were waiting for: friends
+-- ended up on each other's plots (user report 2027-01-02). So every call to
+-- GetOthersOwnedHouses, ours or not, is queued here, and answers are matched
+-- to it in order: only the answer to our current question is used.
+local asked = {}          -- { who = entry or false, t }
+local asking = nil        -- set around our own call
+if C_Housing and C_Housing.GetOthersOwnedHouses then
+    hooksecurefunc(C_Housing, "GetOthersOwnedHouses", function()
+        asked[#asked + 1] = { who = asking or false, t = GetTime() }
+    end)
+end
+
+-- After the walk: a person whose every question was answered gets exactly
+-- what they answered, which clears anything misfiled before.
+local function SettleWalk()
+    local db = DB()
+    if not db then return end
+    for key, got in pairs(walk.got or {}) do
+        local p = db.people[key]
+        if p and not walk.incomplete[key] then
+            p.hoods, p.plots = {}, {}
+            for guid, plot in pairs(got) do
+                p.hoods[guid] = true
+                if plot then p.plots[guid] = plot end
+            end
+        end
+    end
+    walk.got, walk.incomplete = {}, {}
+end
 
 local function WalkNext()
     if not walk.running then return end
@@ -216,6 +255,7 @@ local function WalkNext()
     if not who then
         walk.running = false
         walk.out = nil
+        SettleWalk()
         local cb = walk.onDone
         walk.onDone = nil
         Note("houses walk done: %d people asked, %d houses found.", #walk.list, walk.found)
@@ -230,25 +270,38 @@ local function WalkNext()
         p.kind, p.label = who.kind, who.label
     end
     walk.out = who
+    asking = who
     if who.kind == "bnet" then
         C_Housing.GetOthersOwnedHouses(who.guid, who.bnetID, false)
     else
         C_Housing.GetOthersOwnedHouses(who.guid, nil, who.kind == "guild")
     end
+    asking = nil
     if walk.timer then walk.timer:Cancel() end
     walk.timer = C_Timer.NewTimer(ANSWER_TIMEOUT, function()
         if walk.out ~= who then return end
         walk.out = nil
+        walk.incomplete[who.key] = true
         C_Timer.After(ASK_GAP, WalkNext)
     end)
 end
 
 local function OnHousesList(houseInfos)
+    -- Questions never answered (well past any timeout) are forgotten.
+    local now = GetTime()
+    while asked[1] and now - asked[1].t > 30 do
+        local old = table.remove(asked, 1)
+        if old.who then walk.incomplete[old.who.key] = true end
+    end
+    local q = table.remove(asked, 1)
     local who = walk.out
-    if not who then return end   -- not ours (Blizzard's House List, most likely)
+    -- Blizzard's question, a late answer to one we gave up on, or nothing of
+    -- ours outstanding: not this person's houses.
+    if not (q and q.who and who and q.who == who) then return end
     walk.out = nil
     if walk.timer then walk.timer:Cancel() end
-    local n = NoteHouses(who.key, houseInfos)
+    walk.got[who.key] = walk.got[who.key] or {}
+    local n = NoteHouses(who.key, houseInfos, walk.got[who.key])
     walk.found = walk.found + n
     if Hood.verbose and n > 0 then Say("  %s: %d house(s)", who.label, n) end
     C_Timer.After(ASK_GAP, WalkNext)
@@ -257,6 +310,7 @@ end
 function Hood.WalkPeople(list, onDone)
     if walk.running then Say("a houses walk is already running."); return end
     walk.list, walk.i, walk.found, walk.running, walk.onDone = list, 0, 0, true, onDone
+    walk.got, walk.incomplete = {}, {}
     Note("asking %d people for their houses...", #list)
     Changed()
     WalkNext()
@@ -311,7 +365,7 @@ local function OnFinderList(infos)
             n = n + 1
             local hood = db.hoods[guid] or { houses = {} }
             db.hoods[guid] = hood
-            hood.name = info.neighborhoodName or hood.name
+            if NonEmpty(info.neighborhoodName) then hood.name = info.neighborhoodName end
             hood.owner = info.ownerName or hood.owner
             hood.public = true
             hood.finderSeen = time()
@@ -1015,6 +1069,7 @@ ev:RegisterEvent("NEIGHBORHOOD_LIST_UPDATED")
 ev:RegisterEvent("NEIGHBORHOOD_INITIATIVE_UPDATED")
 ev:RegisterEvent("HOUSE_FINDER_NEIGHBORHOOD_DATA_RECIEVED")
 ev:RegisterEvent("HOUSE_RESERVATION_RESPONSE_RECIEVED")
+ev:RegisterEvent("NEIGHBORHOOD_NAME_UPDATED")
 ev:SetScript("OnEvent", function(_, event, ...)
     if event == "VIEW_HOUSES_LIST_RECIEVED" then
         OnHousesList(...)
@@ -1036,5 +1091,10 @@ ev:SetScript("OnEvent", function(_, event, ...)
         Hood.OnTourReserved(...)
     elseif event == "NEIGHBORHOOD_INITIATIVE_UPDATED" then
         OnInitiativeUpdated()
+    elseif event == "NEIGHBORHOOD_NAME_UPDATED" then
+        local guid, name = ...
+        local db = DB()
+        local hood = db and type(guid) == "string" and db.hoods[guid]
+        if hood and NonEmpty(name) then hood.name = name; Changed() end
     end
 end)

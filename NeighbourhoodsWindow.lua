@@ -121,7 +121,7 @@ end
 
 local function NewGroup(db, guid)
     local hood = db.hoods[guid]
-    return { guid = guid, hoodName = hood and hood.name or "Unknown neighbourhood",
+    return { guid = guid, hoodName = hood and type(hood.name) == "string" and hood.name ~= "" and hood.name or "Unknown neighbourhood",
              e = db.endeavours[guid], people = {}, keys = {} }
 end
 
