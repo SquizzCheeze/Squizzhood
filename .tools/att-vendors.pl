@@ -8,9 +8,44 @@ use File::Find;
 my $root = shift or die "root?";
 my $const = "$root/.contrib/.db/shared/lib/Constants";
 
-my %map;   # map constant -> uiMapID, in file order (last wins)
+# ATT's preprocessor: "-- #if ANYCLASSIC" ... "-- #else" ... "-- #endif" blocks
+# pick a client. Keep only the lines the RETAIL build would keep: reading both
+# branches gave Classic's uiMapIDs for the old world (Stormwind 1453, not 84),
+# since those come later in Maps.lua and the last value won.
+sub retail_cond {
+    my $c = uc shift; $c =~ s/^\s+|\s+$//g;
+    my $neg = $c =~ s/^NOT\s+//;
+    my $v = $c =~ /^AFTER\b/ ? 1 : $c =~ /^BEFORE\b/ ? 0
+          : $c =~ /CLASSIC|FOREVER|SEASON_OF_DISCOVERY/ ? 0 : 1;
+    return $neg ? !$v : $v;
+}
+sub retail_lines {
+    my (@out, @st);   # each { parent, taken, active }
+    for (@_) {
+        if (/^\s*--\s*#(if|elseif|else|endif)\b(.*)$/i) {
+            my ($k, $c) = (lc $1, $2);
+            if ($k eq 'if') {
+                my $p = !@st || $st[-1]{active}; my $v = retail_cond($c);
+                push @st, { parent => $p, taken => $v, active => $p && $v };
+            } elsif ($k eq 'elseif' && @st) {
+                my $f = $st[-1]; my $v = !$f->{taken} && retail_cond($c);
+                $f->{active} = $f->{parent} && $v; $f->{taken} ||= $v;
+            } elsif ($k eq 'else' && @st) {
+                my $f = $st[-1]; $f->{active} = $f->{parent} && !$f->{taken}; $f->{taken} = 1;
+            } elsif ($k eq 'endif') { pop @st }
+            next;
+        }
+        push @out, $_ if !@st || $st[-1]{active};
+    }
+    return @out;
+}
+
+my %map;   # map constant -> uiMapID, retail branches only (last wins)
 open my $mf, '<', "$const/Maps.lua" or die $!;
-while (<$mf>) { $map{$1} = $2 if /^\s*((?:MAP\.)?[A-Z0-9_.]+)\s*=\s*(\d+)/ }
+for (retail_lines(<$mf>)) {
+    if (/^\s*((?:MAP\.)?[A-Z0-9_.]+)\s*=\s*(\d+)/) { $map{$1} = $2 }
+    elsif (/^\s*((?:MAP\.)?[A-Z0-9_.]+)\s*=\s*([A-Z][A-Z0-9_.]*)\s*;/ && defined $map{$2}) { $map{$1} = $map{$2} }   # THE_BARRENS = NORTHERN_BARRENS
+}
 close $mf;
 sub mapid { my $k = shift; return $k if $k =~ /^\d+$/; return $map{$k} // $map{"MAP.$k"}; }
 
@@ -18,7 +53,7 @@ my (%cur, %itemc);   # currency and item constants
 for (['Currencies.lua', \%cur], ['Items.lua', \%itemc]) {
     my ($file, $h) = @$_;
     open my $fh, '<', "$const/$file" or next;
-    while (<$fh>) { $h->{$1} = $2 if /^\s*([A-Z0-9_]+)\s*=\s*(\d+)/ }
+    for (retail_lines(<$fh>)) { $h->{$1} = $2 if /^\s*([A-Z0-9_]+)\s*=\s*(\d+)/ }
     close $fh;
 }
 
@@ -45,7 +80,7 @@ sub parse_cost {
 my %cost;   # "$npc:$item" -> cost list
 for my $f (sort @files) {
     open my $fh, '<', $f or next;
-    my @lines = <$fh>;
+    my @lines = retail_lines(<$fh>);
     close $fh;
     # File-local constants: coordinate tables and plain numbers.
     my (%cvar, %local); { my $cur;

@@ -24,6 +24,7 @@
 -- Storage, in SquizzHoodDB:
 --   shopping[decorID] = { want = n, base = owned when added (nil until known) }
 --   vendorPos[npcID]  = { uiMapID, x, y }  (percent, measured at the shop)
+--   shopStock[npcID]  = { name, items = { [itemID] = decorID }, seen }  (any decor shop)
 --   shopUI = { hidden, point = {p, rp, x, y}, collapsed, pins = auto|tomtom|map, locked }
 
 local addonName, ns = ...
@@ -214,9 +215,13 @@ function Shop.VendorsFor(decorID)
     local out, seen = {}, {}
     local _, cat = Decor.CatalogState()
     local c = cat and cat[decorID]
+    local faction = UnitFactionGroup("player")
     local function Add(npcID, name, cost, learned)
         if npcID then
             if seen[npcID] then return end
+            -- Tuuran/Gabbi: each serves one faction (Data/VendorExtras.lua).
+            local only = VD.faction and VD.faction[npcID]
+            if only and faction and only ~= faction then return end
             seen[npcID] = true
         end
         local coord = PickCoord(CoordsOf(db, npcID))
@@ -227,6 +232,14 @@ function Shop.VendorsFor(decorID)
     for npcID, v in pairs(db.vendors or {}) do
         for _, it in pairs(v.items or {}) do
             if it.decorID == decorID then Add(npcID, v.name, it.cost, true) end
+        end
+    end
+    for npcID, s in pairs(db.shopStock or {}) do
+        for _, id in pairs(s.items or {}) do
+            if id == decorID then
+                local v = VD.vendors[npcID]
+                Add(npcID, s.name or (v and v[1]), nil, true)
+            end
         end
     end
     local itemID = ItemOf(decorID)
@@ -242,10 +255,14 @@ function Shop.VendorsFor(decorID)
         o.cost = o.cost or (c and c.cost)
         o.zone = o.zone or (c and c.zone)
     end
-    -- With a position first, then always-there before endeavour-only, then
-    -- the ones you have seen.
+    -- With a position first, then on the map you are on, then always-there
+    -- before endeavour-only, then the ones you have seen.
+    local here = C_Map.GetBestMapForUnit("player")
     table.sort(out, function(a, b)
         if (a.coord ~= nil) ~= (b.coord ~= nil) then return a.coord ~= nil end
+        local ah = (a.coord and a.coord[1] == here) or false
+        local bh = (b.coord and b.coord[1] == here) or false
+        if ah ~= bh then return ah end
         if (a.during == nil) ~= (b.during == nil) then return a.during == nil end
         if (a.learned or false) ~= (b.learned or false) then return a.learned or false end
         return (a.name or "") < (b.name or "")
@@ -279,6 +296,24 @@ local function LearnPosition()
         end
     end
     if not decor then return end
+    -- What this shop sells, wherever it stands (Decor.lua learns only inside
+    -- neighbourhoods): fills in vendors the data files do not know, such as
+    -- the promotional decor resupply vendors.
+    local stock = {}
+    for i = 1, GetMerchantNumItems() or 0 do
+        local itemID = GetMerchantItemID(i)
+        local ok, info = false, nil
+        if itemID and C_HousingCatalog and C_HousingCatalog.GetCatalogEntryInfoByItem then
+            ok, info = pcall(C_HousingCatalog.GetCatalogEntryInfoByItem, itemID)
+        end
+        if ok and info and info.recordID then stock[itemID] = info.recordID end
+    end
+    if next(stock) then
+        db.shopStock = db.shopStock or {}
+        local name = UnitName("npc")
+        if name and canaccessvalue and not canaccessvalue(name) then name = nil end
+        db.shopStock[id] = { name = name, items = stock, seen = time() }
+    end
     if Hood.Funds then Hood.Funds.LearnShop(id, IsDecorItem) end
     if Hood.Reps then Hood.Reps.LearnShop(IsDecorItem) end
     local map = C_Map.GetBestMapForUnit("player")

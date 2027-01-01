@@ -32,6 +32,7 @@ EndeavourTheme.lua
 NeighbourhoodsWindow.lua
 NeighbourhoodsExtras.lua
 Data\VendorData.lua
+Data\VendorExtras.lua
 ShoppingFunds.lua
 ShoppingReps.lua
 Shopping.lua

@@ -39,7 +39,16 @@ checking an API.
   `.contrib/.db/shared/lib/Constants`, then
   `perl .tools/att-vendors.pl <att clone> > Data/VendorData.lua`, and update
   the commit hash in its header. The extractor resolves ATT's MAP constants
-  and file-local coord tables (`EndeavorVendorCoords`).
+  and file-local coord tables (`EndeavorVendorCoords`), and keeps only the
+  RETAIL branches of ATT's `-- #if` preprocessor blocks (`retail_lines`):
+  reading both branches gave the old world Classic's uiMapIDs (Stormwind 1453,
+  not 84) until 2027-01-02.
+- `Data/VendorExtras.lua`: HAND-WRITTEN, merged into `ns.VendorData` after it
+  loads. Vendors ATT has no stock for (the promotional decor resupply vendors
+  Tuuran, Gabbi, Dennia), plus `VD.faction[npcID]` for one-faction vendors,
+  which `Shop.VendorsFor` filters on. Only items confirmed on sale go in; the
+  rest is learned at the shop (`SquizzHoodDB.shopStock`, any decor merchant
+  anywhere, in `LearnPosition`).
 - `ShoppingFunds.lua`: what the list costs and who can pay. Costs per item:
   seen at the shop (`vendorCosts`) > VendorData `costs` (flat kind, id,
   amount triples) > the catalog's cost text (icon -> currencyID). Holdings:
