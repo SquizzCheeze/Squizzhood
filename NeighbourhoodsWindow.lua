@@ -125,8 +125,34 @@ local function NewGroup(db, guid)
              e = db.endeavours[guid], people = {}, keys = {} }
 end
 
+-- A house belongs to an ACCOUNT (the warband), not a character, so every alt
+-- of one player answers with the same house: a guild of alts listed one
+-- player eight times (user report 2027-01-02). People whose answer put them
+-- on the same plot of this neighbourhood are one player: one name, with the
+-- count of characters; your own alts are you, and are not listed at all.
 local function AddPerson(g, key, p)
     for _, k in ipairs(g.keys) do if k == key then return end end
+    local plot = p.plots and p.plots[g.guid]
+    local db = Hood.DB()
+    if plot and p.kind ~= "me" then
+        local me = db and db.people.me
+        if me and me.plots and me.plots[g.guid] == plot then return end
+        g.plots = g.plots or {}
+        local seen = g.plots[plot]
+        if seen then
+            g.keys[#g.keys + 1] = key
+            seen.n = seen.n + 1
+            g.people[seen.i] = string.format("%s (%d characters)", seen.name, seen.n)
+            return
+        end
+        local hood = db and db.hoods[g.guid]
+        local house = hood and hood.houses and hood.houses[plot]
+        local name = house and type(house.owner) == "string" and house.owner ~= "" and house.owner or ShortTag(p.label)
+        g.keys[#g.keys + 1] = key
+        g.people[#g.people + 1] = name
+        g.plots[plot] = { i = #g.people, n = 1, name = name }
+        return
+    end
     g.keys[#g.keys + 1] = key
     g.people[#g.people + 1] = p.kind == "me" and "You" or ShortTag(p.label)
 end

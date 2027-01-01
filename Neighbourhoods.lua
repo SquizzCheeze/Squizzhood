@@ -106,6 +106,10 @@ local function NoteHouses(personKey, houseInfos)
             if person then
                 person.hoods = person.hoods or {}
                 person.hoods[guid] = true
+                if h.plotID then
+                    person.plots = person.plots or {}
+                    person.plots[guid] = h.plotID   -- same plot = same account (NeighbourhoodsWindow AddPerson)
+                end
             end
             if h.houseGUID then
                 local list = sessionHouses[guid] or {}
