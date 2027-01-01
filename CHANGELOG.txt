@@ -6,9 +6,10 @@ V1.3
 
 - The shopping list knows the promotional decor resupply vendors: Tuuran
   (Stormwind City, Alliance), Gabbi (Orgrimmar, Horde) and Dennia
-  Silvertongue (Silvermoon City) sell more copies of the Simply Adorned Vase
-  and Flowers for 500 gold, to players who got it during the promotion. Only
-  your own faction's vendor is suggested.
+  Silvertongue (Silvermoon City) sell more copies of promotional decor (the
+  Zillow vase and doormat, the Grrgles, the Sanctuary chess set, the Paw Pal
+  pieces and more, 65 in all) to players who got it during the promotion,
+  with their gold prices. Only your own faction's vendor is suggested.
 - Any decor vendor's stock is remembered when you open their shop, wherever
   they stand, so vendors the addon's data does not know appear on the list
   from then on. Before, this only happened inside a neighbourhood.
