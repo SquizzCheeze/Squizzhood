@@ -4,7 +4,7 @@
 ## Author: Squizz
 ## X-License: MIT
 ## X-Curse-Project-ID: 1922706
-## Version: 1.4
+## Version: 1.5
 ## OptionalDeps: Squizzumables
 ## SavedVariables: SquizzHoodDB
 ## IconTexture: Interface\AddOns\SquizzHood\Media\Icon.tga

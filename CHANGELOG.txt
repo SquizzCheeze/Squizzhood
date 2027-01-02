@@ -1,7 +1,7 @@
 SquizzHood - Changelog
 ======================
 
-V1.5
+V1.5 (2027-01-02)
 -----
 
 - Decor can be sorted and filtered by type: the game's own catalog

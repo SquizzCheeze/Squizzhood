@@ -16,6 +16,10 @@ local FLAT = T.textures.flat
 
 -- Highlights per version, newest first. Keyed by the .toc Version string.
 local RELEASE_NOTES = {
+    ["1.5"] = {
+        "Decor can be sorted by type, and filtered by type, indoors or outdoors, collected, dyeable, first-time bonus and the game's own tags: click Sort.",
+        "Decor that was missing from the Decor tab but is in Blizzard's catalog now shows.",
+    },
     ["1.4"] = {
         "Right-click decor in Blizzard's housing windows (storage, catalog, placed decor) to add it to your shopping list.",
         "Every item on the shopping list has arrows to change how many you need, a box to type the number, and a bin to remove it.",
