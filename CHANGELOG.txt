@@ -7,6 +7,9 @@ V1.4
 - Right-click a decor item in Blizzard's own housing windows (the storage
   and catalog grid while decorating, the Housing Dashboard catalog, and the
   placed-decor list) to add it to the shopping list, add five, or take it off.
+- Each item on the shopping list has its own quantity controls: arrows for
+  one fewer / one more (Shift for five), a box to type the number into, and
+  a bin to take it off the list.
 
 V1.3 (2027-01-02)
 -----

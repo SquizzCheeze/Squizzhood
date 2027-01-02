@@ -462,6 +462,72 @@ local function SmallButton(parent, label, w, h, primary)
     return b
 end
 
+-- A small button showing one of Blizzard's common-icon atlases, with its
+-- "-disable" twin where the game has one (the arrows do, the bin does too).
+local function IconButton(parent, atlas, size, tip)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(size, size)
+    b.tex = b:CreateTexture(nil, "ARTWORK")
+    b.tex:SetAllPoints()
+    b.tex:SetAtlas(atlas)
+    local hl = b:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetAtlas(atlas)
+    hl:SetBlendMode("ADD")
+    hl:SetAlpha(0.5)
+    b:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(tip, 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", GameTooltip_Hide)
+    function b:SetUsable(on)
+        self:SetEnabled(on)
+        self.tex:SetAtlas(on and atlas or (atlas .. "-disable"))
+    end
+    return b
+end
+
+-- The count itself: type a number and press Enter (or click away). Escape
+-- puts it back; 0 takes the item off the list.
+local function QtyBox(parent)
+    local e = CreateFrame("EditBox", nil, parent)
+    e:SetSize(30, 16)
+    e:SetAutoFocus(false)
+    e:SetNumeric(true)
+    e:SetMaxLetters(3)
+    e:SetFontObject(T:Font("bold", 13))
+    e:SetTextColor(COL.text[1], COL.text[2], COL.text[3])
+    e:SetJustifyH("CENTER")
+    Fill(e, COL.inset):SetAllPoints()
+    Border(e, COL.border)
+    local function Shown(self)
+        local it = self:GetParent().item
+        if it then self:SetText(tostring(it.left)) end
+    end
+    e:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+    e:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    e:SetScript("OnEscapePressed", function(self)
+        self.cancel = true
+        self:ClearFocus()
+    end)
+    e:SetScript("OnEditFocusLost", function(self)
+        self:HighlightText(0, 0)
+        local it = self:GetParent().item
+        local n = tonumber(self:GetText())
+        if self.cancel or not (it and n) then
+            self.cancel = nil
+            Shown(self)
+        elseif n <= 0 then
+            Shop.Remove(it.decorID)
+        elseif n ~= it.left then
+            Shop.Set(it.decorID, n)
+        end
+    end)
+    e.ShowCount = Shown
+    return e
+end
+
 local TRACK_W = 280
 local ROW_H = 18
 
@@ -688,15 +754,30 @@ local function ItemRow(i)
     r.icon:SetSize(14, 14)
     r.icon:SetPoint("TOPLEFT", 22, -2)
     r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    r.qty = Text(r, "bold", 13, COL.text, "RIGHT")
-    r.qty:SetPoint("TOPLEFT", r, "TOPLEFT", 40, 0)
-    r.qty:SetHeight(ROW_H)
-    r.qty:SetWidth(26)
     ---@type table|nil
     r.item = nil
+    -- Quantity controls on the first line, right to left: remove, more, the
+    -- count (type a number, Enter), fewer. Shift on an arrow steps by 5.
+    r.del = IconButton(r, "common-icon-delete", 14, "Remove from the list")
+    r.del:SetPoint("TOPRIGHT", -8, -2)
+    r.del:SetScript("OnClick", function(self) Shop.Remove(self:GetParent().item.decorID) end)
+    r.inc = IconButton(r, "common-icon-forwardarrow", 14, "One more (Shift: five)")
+    r.inc:SetPoint("RIGHT", r.del, "LEFT", -6, 0)
+    r.inc:SetScript("OnClick", function(self)
+        Shop.Add(self:GetParent().item.decorID, IsShiftKeyDown() and 5 or 1)
+    end)
+    r.box = QtyBox(r)
+    r.box:SetPoint("RIGHT", r.inc, "LEFT", -2, 0)
+    r.dec = IconButton(r, "common-icon-backarrow", 14, "One fewer (Shift: five)")
+    r.dec:SetPoint("RIGHT", r.box, "LEFT", -2, 0)
+    r.dec:SetScript("OnClick", function(self)
+        local it = self:GetParent().item
+        -- Never down to nothing: the bin does that, on purpose.
+        Shop.Set(it.decorID, math.max(1, it.left - (IsShiftKeyDown() and 5 or 1)))
+    end)
     r.name = Text(r, "body", 13, COL.text)
-    r.name:SetPoint("TOPLEFT", r.qty, "TOPRIGHT", 6, 0)
-    r.name:SetPoint("RIGHT", -8, 0)
+    r.name:SetPoint("TOPLEFT", r, "TOPLEFT", 40, 0)
+    r.name:SetPoint("RIGHT", r.dec, "LEFT", -4, 0)
     r.name:SetHeight(ROW_H)
     -- A second line when the item needs a reputation (ShoppingReps.lua).
     r.req = Text(r, "body", 11, COL.mutedOn)
@@ -1032,7 +1113,9 @@ local function DrawTracker()
             ir:SetPoint("RIGHT", f.body, "RIGHT")
             local icon = it.itemID and C_Item.GetItemIconByID and C_Item.GetItemIconByID(it.itemID)
             ir.icon:SetTexture(icon or 134400)
-            ir.qty:SetText(it.left .. "x")
+            -- Not while typing in it: a redraw would throw the digits away.
+            if not ir.box:HasFocus() then ir.box:ShowCount() end
+            ir.dec:SetUsable(it.left > 1)
             ir.name:SetText(it.name)
             local req = Hood.Reps and Hood.Reps.ForItem(it.itemID, it.decorID)
             local s = req and Hood.Reps.Status(req)
