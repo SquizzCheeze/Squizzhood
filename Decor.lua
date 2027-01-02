@@ -489,6 +489,24 @@ function Decor.LoadCatalog()
         Try("SetBaseVariantOnly", true)
         Try("SetCollected", true)
         Try("SetUncollected", true)
+        -- The rest of what the Housing Dashboard's catalog sets up
+        -- (Blizzard_HousingDashboardCatalog.lua + HousingCatalogFiltersMixin:
+        -- ResetFiltersToDefault). A fresh searcher does not start there: without
+        -- these, decor Blizzard's catalog lists was missing from ours (user
+        -- report 2027-01-02, Ornate Kyrian Glass Platform).
+        if Enum.HouseEditorMode and Enum.HouseEditorMode.BasicDecor then
+            Try("SetEditorModeContext", Enum.HouseEditorMode.BasicDecor)
+        end
+        Try("SetCustomizableOnly", false)
+        Try("SetFirstAcquisitionBonusOnly", false)
+        Try("SetAllowedIndoors", true)
+        Try("SetAllowedOutdoors", true)
+        local ok, groups = pcall(C_HousingCatalog.GetAllFilterTagGroups)
+        if ok and type(groups) == "table" then
+            for _, g in ipairs(groups) do
+                if g.groupID then Try("SetAllInFilterTagGroup", g.groupID, true) end
+            end
+        end
         searcher:SetResultsUpdatedCallback(function()
             if searcher.IsSearchInProgress and searcher:IsSearchInProgress() then return end
             ReadResults()

@@ -11,6 +11,10 @@ V1.5
   type shows next to "Owned" when you select a decor.
 - The Sort button opens a menu on every tab instead of stepping through the
   orders one click at a time.
+- Decor Blizzard's catalog lists but the Decor tab was missing (Ornate Kyrian
+  Glass Platform, for one) now shows: the catalog is read with the same
+  filters the Housing Dashboard starts from (indoor and outdoor decor, every
+  filter tag).
 
 V1.4 (2027-01-02)
 -----
