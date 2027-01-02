@@ -1,6 +1,17 @@
 SquizzHood - Changelog
 ======================
 
+V1.5
+-----
+
+- Decor can be sorted and filtered by type: the game's own catalog
+  categories (the tabs down the side of the storage window) and their
+  subcategories. Click Sort for a menu with the sort orders and the Type
+  filter. Sorted by type, each row's second line says its type, and the
+  type shows next to "Owned" when you select a decor.
+- The Sort button opens a menu on every tab instead of stepping through the
+  orders one click at a time.
+
 V1.4 (2027-01-02)
 -----
 

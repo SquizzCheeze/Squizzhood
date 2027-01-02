@@ -293,7 +293,103 @@ local function CacheEntry(info)
     end
     return { name = info.name, itemID = info.itemID, zone = zone,
         owned = (info.totalNumStored or 0) + (info.totalNumPlaced or 0) + (info.remainingRedeemable or 0),
-        sourceText = info.sourceText, lines = lines, vendor = vendor, cost = cost }
+        sourceText = info.sourceText, lines = lines, vendor = vendor, cost = cost,
+        cats = info.categoryIDs, subs = info.subcategoryIDs }
+end
+
+-- ----------------------------------------------------------------------------
+-- Decor TYPES: the catalog's own categories (the tabs down the side of
+-- Blizzard's storage window) and their subcategories. Names and order come
+-- from the game, once per ID.
+-- ----------------------------------------------------------------------------
+
+local typeInfo = { cat = {}, sub = {} }
+local function TypeInfo(kind, id)
+    local cache = typeInfo[kind]
+    local v = cache[id]
+    if v == nil then
+        local fn = C_HousingCatalog and (kind == "cat" and C_HousingCatalog.GetCatalogCategoryInfo
+            or C_HousingCatalog.GetCatalogSubcategoryInfo)
+        local ok, info = false, nil
+        if fn then ok, info = pcall(fn, id) end
+        v = (ok and type(info) == "table") and { name = info.name, order = info.orderIndex or 0,
+            parent = info.parentCategoryID } or false
+        cache[id] = v
+    end
+    return v or nil
+end
+
+--- The decor's category and subcategory IDs (either may be nil).
+function Decor.TypeOf(d)
+    local c = d and d.catalog
+    if not c then return nil, nil end
+    return c.cats and c.cats[1], c.subs and c.subs[1]
+end
+
+--- "Lighting" / "Lighting: Lamps", or nil when the catalog has not said.
+function Decor.TypeName(d)
+    local cat, sub = Decor.TypeOf(d)
+    local ci, si = cat and TypeInfo("cat", cat), sub and TypeInfo("sub", sub)
+    if ci and ci.name and si and si.name then return ci.name .. ": " .. si.name end
+    return (ci and ci.name) or (si and si.name) or nil
+end
+
+function Decor.TypeLabel(kind, id)
+    local i = TypeInfo(kind, id)
+    return i and i.name or nil
+end
+
+--- A sort key: category order, then subcategory order. Untyped sorts last.
+function Decor.TypeOrder(d)
+    local cat, sub = Decor.TypeOf(d)
+    local ci, si = cat and TypeInfo("cat", cat), sub and TypeInfo("sub", sub)
+    return ci and ci.order or 9999, si and si.order or 9999
+end
+
+--- True when d is of that category (or subcategory), in any of its listings.
+function Decor.IsType(d, kind, id)
+    local c = d and d.catalog
+    local ids = c and (kind == "cat" and c.cats or c.subs)
+    if not ids then return false end
+    for _, v in ipairs(ids) do if v == id then return true end end
+    return false
+end
+
+--- Every category the catalog uses, in the game's order, each with its
+--- subcategories: { {id, name, subs = { {id, name}, ... }}, ... }.
+function Decor.Types()
+    local cats, subsOf = {}, {}
+    for _, c in pairs(catalog or {}) do
+        for _, id in ipairs(c.cats or {}) do cats[id] = true end
+        for _, id in ipairs(c.subs or {}) do
+            local si = TypeInfo("sub", id)
+            if si and si.parent then
+                subsOf[si.parent] = subsOf[si.parent] or {}
+                subsOf[si.parent][id] = true
+            end
+        end
+    end
+    local out = {}
+    for id in pairs(cats) do
+        local ci = TypeInfo("cat", id)
+        if ci and ci.name then
+            local e = { id = id, name = ci.name, order = ci.order, subs = {} }
+            for sid in pairs(subsOf[id] or {}) do
+                local si = TypeInfo("sub", sid)
+                if si and si.name then e.subs[#e.subs + 1] = { id = sid, name = si.name, order = si.order } end
+            end
+            table.sort(e.subs, function(a, b)
+                if a.order ~= b.order then return a.order < b.order end
+                return a.name < b.name
+            end)
+            out[#out + 1] = e
+        end
+    end
+    table.sort(out, function(a, b)
+        if a.order ~= b.order then return a.order < b.order end
+        return a.name < b.name
+    end)
+    return out
 end
 
 -- A currency's name from its icon, for costs that carry only "5000" and the

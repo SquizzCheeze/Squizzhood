@@ -55,6 +55,7 @@ local DECOR_SORTS = {
     { key = "name",    label = "Name" },
     { key = "missing", label = "Not owned" },
     { key = "places",  label = "Places" },
+    { key = "type",    label = "Type" },
 }
 local FILTERS = {
     people = { { flag = "onlyActive", label = "Active only" }, { flag = "onlyDecor", label = "Decor rewards" } },
@@ -242,7 +243,28 @@ local DECOR_SORTERS = {
         if #a.where ~= #b.where then return #a.where > #b.where end
         return (a.name or "") < (b.name or "")
     end,
+    -- The catalog's own order: category, then subcategory, then name.
+    type = function(a, b)
+        local ac, as = Hood.Decor.TypeOrder(a)
+        local bc, bs = Hood.Decor.TypeOrder(b)
+        if ac ~= bc then return ac < bc end
+        if as ~= bs then return as < bs end
+        return (a.name or "") < (b.name or "")
+    end,
 }
+
+-- The Type filter: one category, or one subcategory of it, or everything.
+local function TypeMatches(d, u)
+    if u.decorSub then return Hood.Decor.IsType(d, "sub", u.decorSub) end
+    if u.decorCat then return Hood.Decor.IsType(d, "cat", u.decorCat) end
+    return true
+end
+
+local function TypeFilterName(u)
+    if u.decorSub then return Hood.Decor.TypeLabel("sub", u.decorSub) end
+    if u.decorCat then return Hood.Decor.TypeLabel("cat", u.decorCat) end
+    return nil
+end
 
 local function DecorMatches(d, needle)
     if needle == "" then return true end
@@ -267,7 +289,7 @@ local function CollectDecor(u)
     totalBeforeFilter = #all
     for _, d in ipairs(all) do
         if (not u.decorWish or d.wish) and (not u.decorEndeavour or d.fromEndeavour)
-            and DecorMatches(d, needle) then
+            and TypeMatches(d, u) and DecorMatches(d, needle) then
             list[#list + 1] = d
         end
     end
@@ -766,7 +788,8 @@ local function DrawDecorDetail(dd)
     d.bar:Hide()
     d.barFill:Hide()
     if dd.owned and dd.owned > 0 then d.pct:SetText("Owned " .. dd.owned) else d.pct:SetText("Not owned") end
-    d.pctLabel:SetText("")
+    local typeName = Hood.Decor.TypeName(dd)
+    d.pctLabel:SetText(typeName and ("  ·  " .. typeName) or "")
     d.left:SetText(#dd.where > 0 and string.format("%d place%s now", #dd.where, #dd.where == 1 and "" or "s")
         or (dd.always and "Always available" or ""))
     d.people:Hide()
@@ -867,6 +890,8 @@ local function DrawRow(row, entry)
         elseif s then sub = s.vendor or "Vendor"
         elseif entry.catalog and entry.catalog.lines[1] then sub = entry.catalog.lines[1].value
         end
+        -- Sorted by type, the second line says the type, so the groups show.
+        if UI().decorSort == "type" then sub = Hood.Decor.TypeName(entry) or "Type not known" end
         row.line2:SetText(sub or "")
         row.star:SetShown(entry.wish and true or false)
         if #entry.where > 0 then
@@ -950,9 +975,17 @@ function Draw()
     frame.filters[2]:SetPoint("LEFT", frame.filters[1], "RIGHT", 18, 0)
     local sorts, current = decorTab and DECOR_SORTS or SORTS, decorTab and (u.decorSort or "name") or u.sort
     for _, s in ipairs(sorts) do
-        if s.key == current then frame.sort.text:SetText("Sort: " .. s.label) end
+        if s.key == current then
+            local typeName = decorTab and TypeFilterName(u)
+            frame.sort.text:SetText("Sort: " .. s.label .. (typeName and (" · " .. typeName) or ""))
+        end
     end
-    frame.sort:SetWidth(math.ceil(frame.sort.text:GetStringWidth()) + 22)
+    -- Capped so a long type name cannot run into the filter checkboxes; it
+    -- cuts off with "..." instead, and the menu shows the full choice.
+    frame.sort.text:SetWidth(0)
+    local sortW = math.min(math.ceil(frame.sort.text:GetStringWidth()), 180)
+    frame.sort.text:SetWidth(sortW)
+    frame.sort:SetWidth(sortW + 22)
     frame.searchHint:SetText(decorTab and "Search decor, vendors or endeavours" or "Search names, endeavours or decor")
     -- The whole catalog is read the first time the Decor tab is shown.
     if decorTab and Hood.Decor and Hood.Decor.CatalogState() == "none" then Hood.Decor.LoadCatalog() end
@@ -1456,16 +1489,48 @@ local function Build()
     chev:SetSize(14, 14)
     chev:SetPoint("RIGHT")
     chev:SetVertexColor(COL.text[1], COL.text[2], COL.text[3])
-    frame.sort:SetScript("OnClick", function()
-        local u2 = UI()
-        local decorTab = IsDecorTab(u2)
-        local sorts = decorTab and DECOR_SORTS or SORTS
-        local current = decorTab and (u2.decorSort or "name") or u2.sort
-        local idx = 1
-        for i, s in ipairs(sorts) do if s.key == current then idx = i end end
-        local nextKey = sorts[idx % #sorts + 1].key
-        if decorTab then u2.decorSort = nextKey else u2.sort = nextKey end
-        Draw()
+    -- A menu: the sort orders, and on the Decor tab the Type filter too
+    -- (each category, with its subcategories one level in).
+    frame.sort:SetScript("OnClick", function(self)
+        if not (MenuUtil and MenuUtil.CreateContextMenu) then return end
+        MenuUtil.CreateContextMenu(self, function(_, root)
+            local u2 = UI()
+            local decorTab = IsDecorTab(u2)
+            local sorts = decorTab and DECOR_SORTS or SORTS
+            local function IsSort(key) return (decorTab and (u2.decorSort or "name") or u2.sort) == key end
+            local function SetSort(key)
+                if decorTab then u2.decorSort = key else u2.sort = key end
+                Draw()
+            end
+            root:CreateTitle("Sort by")
+            for _, s in ipairs(sorts) do root:CreateRadio(s.label, IsSort, SetSort, s.key) end
+            if not decorTab then return end
+            root:CreateDivider()
+            root:CreateTitle("Type")
+            local function Pick(cat, sub)
+                u2.decorCat, u2.decorSub = cat, sub
+                offset = 0
+                Draw()
+            end
+            root:CreateRadio("All types", function() return not (u2.decorCat or u2.decorSub) end,
+                function() Pick(nil, nil) end)
+            local types = Hood.Decor.Types()
+            if #types == 0 then
+                root:CreateTitle("(the catalog is still loading)")
+            end
+            for _, c in ipairs(types) do
+                local cat = root:CreateRadio(c.name, function() return u2.decorCat == c.id end,
+                    function() Pick(c.id, nil) end)
+                if #c.subs > 0 then
+                    cat:CreateRadio("All " .. c.name, function() return u2.decorCat == c.id and not u2.decorSub end,
+                        function() Pick(c.id, nil) end)
+                    for _, s in ipairs(c.subs) do
+                        cat:CreateRadio(s.name, function() return u2.decorSub == s.id end,
+                            function() Pick(c.id, s.id) end)
+                    end
+                end
+            end
+        end)
     end)
 
     -- List.
@@ -1494,6 +1559,7 @@ local function Build()
     frame.clear:SetScript("OnClick", function()
         local u2 = UI()
         for _, set in pairs(FILTERS) do for _, f in ipairs(set) do u2[f.flag] = nil end end
+        u2.decorCat, u2.decorSub = nil, nil
         frame.searchBox:SetText("")
         frame.searchBox:ClearFocus()
         Draw()
