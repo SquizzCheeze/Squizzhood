@@ -22,7 +22,9 @@ from.
   on screen shows what to buy, grouped by vendor with their zone, so you
   buy the right things when you get to town. The list is the same on every
   character. At the vendor's shop, one click (and one confirmation) buys
-  everything on your list that they sell.
+  everything on your list that they sell. Right-click decor in Blizzard's
+  own housing windows (storage, catalog, placed decor) to add it, and change
+  amounts on the card with the arrows, the number box or the bin.
 - **What it costs, and who can pay.** The card totals every currency and the
   gold the list needs, and shows whether you have it, whether your warband
   does (allowing for the transfer cost), and which of your other characters
