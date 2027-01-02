@@ -253,17 +253,83 @@ local DECOR_SORTERS = {
     end,
 }
 
--- The Type filter: one category, or one subcategory of it, or everything.
-local function TypeMatches(d, u)
-    if u.decorSub then return Hood.Decor.IsType(d, "sub", u.decorSub) end
-    if u.decorCat then return Hood.Decor.IsType(d, "cat", u.decorCat) end
+-- The Sort menu's filters, the same set as Blizzard's catalog Filter menu:
+-- Type (category / subcategory), Location, Collection, Dyeable, First-time
+-- bonus and the tag groups. Saved in db.ui: decorCat, decorSub,
+-- decorLocation ("indoors"/"outdoors"), decorCollection ("collected"/
+-- "uncollected"), decorDyeable, decorBonus, decorTags[groupID][tagID].
+-- A tag group narrows only once something in it is ticked.
+local function G(name, fallback)
+    local s = _G[name]
+    return type(s) == "string" and s ~= "" and s or fallback
+end
+local LOCATION_LABEL = { indoors = G("HOUSING_CATALOG_FILTERS_INDOORS", "Indoors"),
+    outdoors = G("HOUSING_CATALOG_FILTERS_OUTDOORS", "Outdoors") }
+local COLLECTION_LABEL = { collected = G("HOUSING_CATALOG_FILTERS_COLLECTED", "Collected"),
+    uncollected = G("HOUSING_CATALOG_FILTERS_UNCOLLECTED", "Uncollected") }
+local DYEABLE_LABEL = G("HOUSING_CATALOG_FILTERS_DYEABLE", "Dyeable")
+local BONUS_LABEL = G("HOUSING_CATALOG_FILTERS_FIRST_ACQUISITION", "First-time collection bonus")
+
+local function TagsTicked(u, groupID)
+    local set = u.decorTags and u.decorTags[groupID]
+    return set and next(set) ~= nil and set or nil
+end
+
+local function DecorFilterMatches(d, u)
+    local D = Hood.Decor
+    if u.decorSub then
+        if not D.IsType(d, "sub", u.decorSub) then return false end
+    elseif u.decorCat then
+        if not D.IsType(d, "cat", u.decorCat) then return false end
+    end
+    local c = d.catalog
+    if (u.decorLocation or u.decorDyeable or u.decorBonus) and not c then return false end
+    if u.decorLocation == "indoors" and not c.indoors then return false end
+    if u.decorLocation == "outdoors" and not c.outdoors then return false end
+    if u.decorDyeable and not c.dyeable then return false end
+    if u.decorBonus and not c.bonus then return false end
+    local owned = (d.owned or 0) > 0
+    if u.decorCollection == "collected" and not owned then return false end
+    if u.decorCollection == "uncollected" and owned then return false end
+    if u.decorTags then
+        for _, g in ipairs(D.FilterTagGroups()) do
+            local set = TagsTicked(u, g.id)
+            if set then
+                local any = false
+                for _, t in ipairs(g.tags) do
+                    if set[t.id] and D.HasTag(d, t.id, t.name) then any = true; break end
+                end
+                if not any then return false end
+            end
+        end
+    end
     return true
 end
 
-local function TypeFilterName(u)
-    if u.decorSub then return Hood.Decor.TypeLabel("sub", u.decorSub) end
-    if u.decorCat then return Hood.Decor.TypeLabel("cat", u.decorCat) end
-    return nil
+--- What the Sort button adds after the order: "Lighting, Outdoors, Dyeable".
+local function DecorFilterName(u)
+    local parts = {}
+    local typeName = u.decorSub and Hood.Decor.TypeLabel("sub", u.decorSub)
+        or u.decorCat and Hood.Decor.TypeLabel("cat", u.decorCat)
+    if typeName then parts[#parts + 1] = typeName end
+    if u.decorLocation then parts[#parts + 1] = LOCATION_LABEL[u.decorLocation] end
+    if u.decorCollection then parts[#parts + 1] = COLLECTION_LABEL[u.decorCollection] end
+    if u.decorDyeable then parts[#parts + 1] = DYEABLE_LABEL end
+    if u.decorBonus then parts[#parts + 1] = "Bonus" end
+    for _, g in ipairs(u.decorTags and Hood.Decor.FilterTagGroups() or {}) do
+        local set = TagsTicked(u, g.id)
+        if set then
+            local names = {}
+            for _, t in ipairs(g.tags) do if set[t.id] then names[#names + 1] = t.name end end
+            parts[#parts + 1] = #names == 1 and names[1] or (g.name .. " (" .. #names .. ")")
+        end
+    end
+    return #parts > 0 and table.concat(parts, ", ") or nil
+end
+
+local function ClearDecorFilters(u)
+    u.decorCat, u.decorSub, u.decorLocation, u.decorCollection = nil, nil, nil, nil
+    u.decorDyeable, u.decorBonus, u.decorTags = nil, nil, nil
 end
 
 local function DecorMatches(d, needle)
@@ -289,7 +355,7 @@ local function CollectDecor(u)
     totalBeforeFilter = #all
     for _, d in ipairs(all) do
         if (not u.decorWish or d.wish) and (not u.decorEndeavour or d.fromEndeavour)
-            and TypeMatches(d, u) and DecorMatches(d, needle) then
+            and DecorFilterMatches(d, u) and DecorMatches(d, needle) then
             list[#list + 1] = d
         end
     end
@@ -976,7 +1042,7 @@ function Draw()
     local sorts, current = decorTab and DECOR_SORTS or SORTS, decorTab and (u.decorSort or "name") or u.sort
     for _, s in ipairs(sorts) do
         if s.key == current then
-            local typeName = decorTab and TypeFilterName(u)
+            local typeName = decorTab and DecorFilterName(u)
             frame.sort.text:SetText("Sort: " .. s.label .. (typeName and (" · " .. typeName) or ""))
         end
     end
@@ -1506,20 +1572,23 @@ local function Build()
             for _, s in ipairs(sorts) do root:CreateRadio(s.label, IsSort, SetSort, s.key) end
             if not decorTab then return end
             root:CreateDivider()
-            root:CreateTitle("Type")
-            local function Pick(cat, sub)
-                u2.decorCat, u2.decorSub = cat, sub
+            root:CreateTitle("Filters")
+            local function Changed()
                 offset = 0
                 Draw()
             end
-            root:CreateRadio("All types", function() return not (u2.decorCat or u2.decorSub) end,
+            -- Type: a category, or one of its subcategories one level in.
+            local typeMenu = root:CreateButton("Type")
+            local function Pick(cat, sub)
+                u2.decorCat, u2.decorSub = cat, sub
+                Changed()
+            end
+            typeMenu:CreateRadio("All types", function() return not (u2.decorCat or u2.decorSub) end,
                 function() Pick(nil, nil) end)
             local types = Hood.Decor.Types()
-            if #types == 0 then
-                root:CreateTitle("(the catalog is still loading)")
-            end
+            if #types == 0 then typeMenu:CreateTitle("(the catalog is still loading)") end
             for _, c in ipairs(types) do
-                local cat = root:CreateRadio(c.name, function() return u2.decorCat == c.id end,
+                local cat = typeMenu:CreateRadio(c.name, function() return u2.decorCat == c.id end,
                     function() Pick(c.id, nil) end)
                 if #c.subs > 0 then
                     cat:CreateRadio("All " .. c.name, function() return u2.decorCat == c.id and not u2.decorSub end,
@@ -1529,6 +1598,54 @@ local function Build()
                             function() Pick(c.id, s.id) end)
                     end
                 end
+            end
+            -- Location and Collection: both, or one side.
+            local function Choice(label, field, options, labels)
+                local m = root:CreateButton(label)
+                m:CreateRadio(G("HOUSING_CATALOG_FILTERS_LOCATION_BOTH", "Both"),
+                    function() return u2[field] == nil end, function() u2[field] = nil; Changed() end)
+                for _, key in ipairs(options) do
+                    m:CreateRadio(labels[key], function() return u2[field] == key end,
+                        function() u2[field] = key; Changed() end)
+                end
+            end
+            Choice(G("HOUSING_CATALOG_FILTERS_LOCATION_LABEL", "Location"), "decorLocation",
+                { "indoors", "outdoors" }, LOCATION_LABEL)
+            Choice(G("HOUSING_CATALOG_FILTERS_COLLECTION_LABEL", "Collection"), "decorCollection",
+                { "collected", "uncollected" }, COLLECTION_LABEL)
+            root:CreateCheckbox(DYEABLE_LABEL, function() return u2.decorDyeable end,
+                function() u2.decorDyeable = (not u2.decorDyeable) or nil; Changed() end)
+            root:CreateCheckbox(BONUS_LABEL, function() return u2.decorBonus end,
+                function() u2.decorBonus = (not u2.decorBonus) or nil; Changed() end)
+            -- The game's tag groups: tick tags to narrow to decor carrying one.
+            local groups = Hood.Decor.FilterTagGroups()
+            if #groups > 0 then root:CreateDivider() end
+            for _, g in ipairs(groups) do
+                local m = root:CreateButton(g.name)
+                m:CreateButton("Show all", function()
+                    if u2.decorTags then u2.decorTags[g.id] = nil end
+                    Changed()
+                end)
+                m:CreateDivider()
+                for _, t in ipairs(g.tags) do
+                    m:CreateCheckbox(t.name, function()
+                        return u2.decorTags and u2.decorTags[g.id] and u2.decorTags[g.id][t.id] or false
+                    end, function()
+                        u2.decorTags = u2.decorTags or {}
+                        local set = u2.decorTags[g.id] or {}
+                        set[t.id] = (not set[t.id]) or nil
+                        u2.decorTags[g.id] = next(set) and set or nil
+                        if not next(u2.decorTags) then u2.decorTags = nil end
+                        Changed()
+                    end)
+                end
+            end
+            if DecorFilterName(u2) then
+                root:CreateDivider()
+                root:CreateButton("Clear filters", function()
+                    ClearDecorFilters(u2)
+                    Changed()
+                end)
             end
         end)
     end)
@@ -1559,7 +1676,7 @@ local function Build()
     frame.clear:SetScript("OnClick", function()
         local u2 = UI()
         for _, set in pairs(FILTERS) do for _, f in ipairs(set) do u2[f.flag] = nil end end
-        u2.decorCat, u2.decorSub = nil, nil
+        ClearDecorFilters(u2)
         frame.searchBox:SetText("")
         frame.searchBox:ClearFocus()
         Draw()

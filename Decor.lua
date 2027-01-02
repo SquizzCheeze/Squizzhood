@@ -294,7 +294,48 @@ local function CacheEntry(info)
     return { name = info.name, itemID = info.itemID, zone = zone,
         owned = (info.totalNumStored or 0) + (info.totalNumPlaced or 0) + (info.remainingRedeemable or 0),
         sourceText = info.sourceText, lines = lines, vendor = vendor, cost = cost,
-        cats = info.categoryIDs, subs = info.subcategoryIDs }
+        cats = info.categoryIDs, subs = info.subcategoryIDs,
+        indoors = info.isAllowedIndoors, outdoors = info.isAllowedOutdoors,
+        dyeable = info.canCustomize, bonus = (info.firstAcquisitionBonus or 0) > 0,
+        tags = type(info.dataTagsByID) == "table" and info.dataTagsByID or nil }
+end
+
+-- ----------------------------------------------------------------------------
+-- The catalog's FILTER TAG GROUPS (the lower half of Blizzard's Filter menu),
+-- read once: { {id, name, tags = { {id, name}, ... }}, ... } in the game's
+-- order, only tags some decor carries.
+-- ----------------------------------------------------------------------------
+
+local tagGroups
+function Decor.FilterTagGroups()
+    if tagGroups and #tagGroups > 0 then return tagGroups end
+    tagGroups = {}
+    local ok, groups = pcall(C_HousingCatalog and C_HousingCatalog.GetAllFilterTagGroups)
+    if not (ok and type(groups) == "table") then return tagGroups end
+    for _, g in ipairs(groups) do
+        local e = { id = g.groupID, name = g.groupName, tags = {} }
+        for _, t in pairs(g.tags or {}) do
+            if t.anyAssociatedEntries and t.tagID and t.tagName then
+                e.tags[#e.tags + 1] = { id = t.tagID, name = t.tagName, order = t.orderIndex or 0 }
+            end
+        end
+        table.sort(e.tags, function(a, b)
+            if a.order ~= b.order then return a.order < b.order end
+            return a.name < b.name
+        end)
+        if e.id and e.name and #e.tags > 0 then tagGroups[#tagGroups + 1] = e end
+    end
+    return tagGroups
+end
+
+--- True when the decor carries that tag. dataTagsByID is keyed by tag ID with
+--- the localised name as the value; the name is checked too, in case.
+function Decor.HasTag(d, tagID, tagName)
+    local tags = d and d.catalog and d.catalog.tags
+    if not tags then return false end
+    if tags[tagID] ~= nil then return true end
+    for _, v in pairs(tags) do if v == tagName then return true end end
+    return false
 end
 
 -- ----------------------------------------------------------------------------

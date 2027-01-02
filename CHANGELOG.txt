@@ -6,9 +6,13 @@ V1.5
 
 - Decor can be sorted and filtered by type: the game's own catalog
   categories (the tabs down the side of the storage window) and their
-  subcategories. Click Sort for a menu with the sort orders and the Type
-  filter. Sorted by type, each row's second line says its type, and the
-  type shows next to "Owned" when you select a decor.
+  subcategories. Sorted by type, each row's second line says its type, and
+  the type shows next to "Owned" when you select a decor.
+- The rest of Blizzard's catalog filters, in the Sort menu under Filters:
+  Location (indoors / outdoors), Collection (collected / uncollected),
+  Dyeable, First-time collection bonus, and the game's tag groups (tick
+  tags to narrow the list to decor carrying one). Active filters show on the
+  Sort button; Clear filters, or Clear search and filters, resets them.
 - The Sort button opens a menu on every tab instead of stepping through the
   orders one click at a time.
 - Decor Blizzard's catalog lists but the Decor tab was missing (Ornate Kyrian
