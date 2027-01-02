@@ -1,7 +1,7 @@
 SquizzHood - Changelog
 ======================
 
-V1.4
+V1.4 (2027-01-02)
 -----
 
 - Right-click a decor item in Blizzard's own housing windows (the storage

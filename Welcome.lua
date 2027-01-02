@@ -16,6 +16,10 @@ local FLAT = T.textures.flat
 
 -- Highlights per version, newest first. Keyed by the .toc Version string.
 local RELEASE_NOTES = {
+    ["1.4"] = {
+        "Right-click decor in Blizzard's housing windows (storage, catalog, placed decor) to add it to your shopping list.",
+        "Every item on the shopping list has arrows to change how many you need, a box to type the number, and a bin to remove it.",
+    },
     ["1.3"] = {
         "The shopping list knows the promotional decor vendors: Tuuran in Stormwind, Gabbi in Orgrimmar and Dennia Silvertongue in Silvermoon, with their prices.",
         "Any decor vendor's stock is remembered when you open their shop, wherever they stand.",
