@@ -1,6 +1,13 @@
 SquizzHood - Changelog
 ======================
 
+V1.4
+-----
+
+- Right-click a decor item in Blizzard's own housing windows (the storage
+  and catalog grid while decorating, the Housing Dashboard catalog, and the
+  placed-decor list) to add it to the shopping list, add five, or take it off.
+
 V1.3 (2027-01-02)
 -----
 

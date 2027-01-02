@@ -134,6 +134,35 @@ end
 
 function Shop.Remove(decorID) Shop.Set(decorID, 0) end
 
+-- Right-click menus in Blizzard's own housing UI: the storage/catalog grid
+-- (house editor and Housing Dashboard) and the placed-decor list. Menu.ModifyMenu
+-- is the sanctioned way in; Blizzard runs it under securecallfunction, so its
+-- own buttons in the same menu (destroy, remove, add to cart) stay untainted.
+local function AddShopButtons(root, decorID)
+    if type(decorID) ~= "number" then return end
+    if root:HasElements() then root:CreateDivider() end
+    root:CreateTitle("SquizzHood")
+    if Shop.IsListed(decorID) then
+        root:CreateButton("One More On Shopping List", function() Shop.Add(decorID, 1) end)
+        root:CreateButton("Remove From Shopping List", function() Shop.Remove(decorID) end)
+    else
+        root:CreateButton("Add To Shopping List", function() Shop.Add(decorID, 1) end)
+        root:CreateButton("Add Five To Shopping List", function() Shop.Add(decorID, 5) end)
+    end
+end
+if Menu and Menu.ModifyMenu then
+    Menu.ModifyMenu("MENU_HOUSING_CATALOG_ENTRY", function(owner, root)
+        local v = owner and (owner --[[@as any]]).entryVariantID
+        if v and v.entryType == Enum.HousingCatalogEntryType.Decor then
+            AddShopButtons(root, v.recordID)
+        end
+    end)
+    Menu.ModifyMenu("MENU_HOUSING_PLACED_DECOR", function(owner, root)
+        local info = owner and (owner --[[@as any]]).instanceInfo
+        AddShopButtons(root, info and info.decorID)
+    end)
+end
+
 function Shop.Clear()
     local db = D()
     if not db then return end
